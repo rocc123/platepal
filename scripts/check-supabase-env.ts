@@ -1,4 +1,4 @@
-import { resolveSupabaseBrowserEnv } from '../src/lib/env.ts'
+import { publicSupabaseEnvAliases, resolveSupabaseBrowserEnv } from '../src/lib/env.ts'
 
 function assert(condition: unknown, message: string) {
   if (!condition) throw new Error(message)
@@ -25,3 +25,38 @@ const empty = resolveSupabaseBrowserEnv({})
 assert(empty.url === '' && empty.anonKey === '', 'empty stays empty for local mode')
 
 console.log('supabase env mapping: ok')
+
+// --- publicSupabaseEnvAliases: unprefixed names must reach the browser safely ---
+
+const aliased = publicSupabaseEnvAliases({
+  SUPABASE_URL: 'https://unprefixed.supabase.co',
+  SUPABASE_ANON_KEY: 'unprefixed-anon',
+})
+assert(aliased.VITE_SUPABASE_URL === 'https://unprefixed.supabase.co', 'aliases unprefixed URL')
+assert(aliased.VITE_SUPABASE_ANON_KEY === 'unprefixed-anon', 'aliases unprefixed anon key')
+
+const secretsStayServerSide = publicSupabaseEnvAliases({
+  SUPABASE_URL: 'https://unprefixed.supabase.co',
+  SUPABASE_ANON_KEY: 'unprefixed-anon',
+  SUPABASE_SERVICE_ROLE_KEY: 'super-secret-service-role',
+  SUPABASE_JWT_SECRET: 'super-secret-jwt',
+  SUPABASE_SECRET_KEY: 'super-secret-key',
+})
+const aliasedValues = Object.values(secretsStayServerSide)
+assert(!aliasedValues.some((value) => value.startsWith('super-secret')), 'never aliases a secret')
+assert(Object.keys(secretsStayServerSide).length === 2, 'aliases only the URL and anon key')
+
+const viteWins = publicSupabaseEnvAliases({
+  VITE_SUPABASE_URL: 'https://vite.supabase.co',
+  VITE_SUPABASE_ANON_KEY: 'vite-anon',
+  SUPABASE_URL: 'https://unprefixed.supabase.co',
+  SUPABASE_ANON_KEY: 'unprefixed-anon',
+})
+assert(Object.keys(viteWins).length === 0, 'existing VITE_ values are left alone')
+
+const publishableAliased = publicSupabaseEnvAliases({ SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_x' })
+assert(publishableAliased.VITE_SUPABASE_ANON_KEY === 'sb_publishable_x', 'aliases publishable key')
+
+assert(Object.keys(publicSupabaseEnvAliases({})).length === 0, 'no env means no aliases')
+
+console.log('supabase env aliases: ok')
