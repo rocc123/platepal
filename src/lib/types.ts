@@ -115,3 +115,106 @@ export type AnalyzeRequest = {
   imageBase64?: string
   mimeType?: string
 }
+
+export type WorkoutKind = 'strength' | 'circuit' | 'cardio'
+
+export type Exercise = {
+  id: string
+  user_id: string
+  name: string
+  track_weight: boolean
+  track_machine_setting: boolean
+  track_tut: boolean
+  notes: string | null
+  created_at: string
+}
+
+export type WorkoutTemplateExercise = {
+  id?: string
+  template_id?: string
+  exercise_id: string
+  sort_order: number
+  set_count: number
+  target_rep_min: number | null
+  target_rep_max: number | null
+  notes: string | null
+}
+
+export type WorkoutTemplate = {
+  id: string
+  user_id: string
+  name: string
+  kind: WorkoutKind
+  notes: string | null
+  default_duration_minutes: number | null
+  default_rounds: number | null
+  created_at: string
+  updated_at: string
+  exercises: WorkoutTemplateExercise[]
+}
+
+export type WeeklyPlanSlot = {
+  id: string
+  user_id: string
+  weekday: number
+  template_id: string
+  sort_order: number
+}
+
+export type WorkoutSession = {
+  id: string
+  user_id: string
+  template_id: string | null
+  name: string
+  kind: WorkoutKind
+  performed_at: string
+  tz_name: string
+  tz_offset_minutes: number
+  duration_minutes: number | null
+  rounds: number | null
+  rpe: number | null
+  notes: string | null
+  created_at: string
+}
+
+export type WorkoutSet = {
+  id?: string
+  session_exercise_id?: string
+  set_index: number
+  reps: number | null
+  tut_seconds: number | null
+  notes: string | null
+}
+
+export type WorkoutSessionExercise = {
+  id?: string
+  session_id?: string
+  exercise_id: string | null
+  name: string
+  machine_setting: string | null
+  weight_lb: number | null
+  target_rep_min: number | null
+  target_rep_max: number | null
+  notes: string | null
+  sort_order: number
+  sets: WorkoutSet[]
+}
+
+export type WorkoutSessionDetail = WorkoutSession & {
+  exercises: WorkoutSessionExercise[]
+}
+
+export type MachineSetup = {
+  user_id: string
+  exercise_id: string
+  machine_setting: string
+  updated_at: string
+}
+
+export type LastPerformance = {
+  session_id: string
+  performed_at: string
+  weight_lb: number | null
+  machine_setting: string | null
+  sets: WorkoutSet[]
+}

@@ -580,7 +580,7 @@ textarea {
   transform: translateX(-50%);
   width: min(480px, calc(100% - 24px));
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr 1fr;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
   padding: 6px;
   background: rgba(247, 249, 251, 0.92);
@@ -598,7 +598,7 @@ textarea {
   border-radius: 10px;
   color: var(--muted);
   font-weight: 600;
-  font-size: 0.72rem;
+  font-size: 0.64rem;
   letter-spacing: 0.01em;
 }
 
@@ -760,6 +760,18 @@ textarea {
 
 .period-toggle {
   grid-template-columns: 1fr 1fr 1fr 1fr;
+}
+
+.kind-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+
+.kind-toggle .btn,
+.kind-toggle .btn-secondary {
+  padding: 0 8px;
+  font-size: 0.82rem;
 }
 
 .period-toggle .btn,
@@ -1455,6 +1467,100 @@ textarea {
     opacity: 1;
     transform: none;
   }
+}
+
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding: 10px 8px;
+}
+
+.week-day {
+  min-height: 56px;
+  padding: 6px 2px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+}
+
+.week-day strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82rem;
+}
+
+.week-day.on {
+  background: var(--ink);
+  color: #f4f7fa;
+}
+
+.week-day.on strong {
+  color: #f4f7fa;
+}
+
+.week-day.done:not(.on) {
+  background: var(--protein-soft);
+}
+
+.plan-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.plan-row span {
+  display: block;
+}
+
+.train-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.train-links a {
+  color: var(--fiber);
+  font-weight: 600;
+  text-decoration: none;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.last-session {
+  margin: 0;
+  color: var(--fiber);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.progress-flag {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--protein-soft);
+  color: var(--protein);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.set-row {
+  display: grid;
+  grid-template-columns: 3.4rem minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.set-row span {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 @media (prefers-reduced-motion: reduce) {
