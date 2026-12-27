@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useUser } from '../components/AuthGate'
 import { ConfirmDelete } from '../components/ConfirmDelete'
-import { createActivity, deleteActivity, fetchActivities, updateActivity } from '../lib/workoutStore'
+import { archiveActivity, createActivity, fetchActivities, restoreActivity, updateActivity } from '../lib/workoutStore'
 import { ACTIVITY_CATEGORIES, categoryLabel, parseDurationMinutes } from '../lib/workouts'
 import type { Activity, ActivityCategory } from '../lib/types'
 
@@ -10,6 +10,7 @@ export function ActivitiesPage() {
   const user = useUser()
   const navigate = useNavigate()
   const [activities, setActivities] = useState<Activity[]>([])
+  const [restoringId, setRestoringId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -30,6 +31,22 @@ export function ActivitiesPage() {
     }
   }, [user.id])
 
+  async function onRestore(id: string) {
+    setRestoringId(id)
+    setError(null)
+    try {
+      await restoreActivity(id, user.id)
+      setActivities((current) => current.map((row) => (row.id === id ? { ...row, archived_at: null } : row)))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not restore activity.')
+    } finally {
+      setRestoringId(null)
+    }
+  }
+
+  const current = activities.filter((activity) => activity.archived_at == null)
+  const archived = activities.filter((activity) => activity.archived_at != null)
+
   return (
     <div className="page">
       <div className="top">
@@ -44,9 +61,9 @@ export function ActivitiesPage() {
       <Link className="btn linkish" to="/train/activities/new">
         New activity
       </Link>
-      {!loading && activities.length === 0 ? <p className="status">No activities yet.</p> : null}
+      {!loading && !error && current.length === 0 ? <p className="status">No activities yet.</p> : null}
       <div className="meal-list">
-        {activities.map((activity) => (
+        {current.map((activity) => (
           <button
             key={activity.id}
             type="button"
@@ -63,6 +80,24 @@ export function ActivitiesPage() {
           </button>
         ))}
       </div>
+      {archived.length ? (
+        <section className="card page">
+          <span className="goal-label">Archived</span>
+          {archived.map((activity) => (
+            <div className="plan-row" key={activity.id}>
+              <strong>{activity.name}</strong>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={restoringId === activity.id}
+                onClick={() => void onRestore(activity.id)}
+              >
+                Restore
+              </button>
+            </div>
+          ))}
+        </section>
+      ) : null}
     </div>
   )
 }
@@ -126,14 +161,14 @@ export function ActivityEditorPage() {
     }
   }
 
-  async function onDelete() {
+  async function onArchive() {
     if (!id || isNew) return
     setSaving(true)
     try {
-      await deleteActivity(id, user.id)
+      await archiveActivity(id, user.id)
       navigate('/train/activities')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete activity.')
+      setError(err instanceof Error ? err.message : 'Could not archive activity.')
       setSaving(false)
     }
   }
@@ -180,10 +215,12 @@ export function ActivityEditorPage() {
       </form>
       {!isNew ? (
         <ConfirmDelete
-          label="Delete activity"
-          prompt={`Delete “${name}”?`}
+          label="Archive activity"
+          prompt={`Archive “${name}”?`}
+          note="It comes off your schedule from today. Past sessions stay in your reports."
+          confirmLabel="Yes, archive"
           disabled={saving}
-          onConfirm={() => void onDelete()}
+          onConfirm={() => void onArchive()}
         />
       ) : null}
     </div>

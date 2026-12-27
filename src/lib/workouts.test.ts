@@ -2,11 +2,13 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { DateTime } from 'luxon'
 import {
+  applyPlanChange,
   isSlotDone,
   parseDurationMinutes,
   missedPlannedItems,
   scheduleScore,
   slotOutcome,
+  slotsForDay,
   startOfTrainingWeek,
   totalsByCategory,
   weekdayIndex,
@@ -46,8 +48,8 @@ describe('weekPlanStatus', () => {
   it('marks a planned activity done when that activity was logged', () => {
     const weekStart = DateTime.fromISO('2026-12-20', { zone }).toJSDate()
     const slots: WeeklyPlanSlot[] = [
-      { id: 'p1', user_id: 'u1', weekday: 0, activity_id: 'lift', sort_order: 0 },
-      { id: 'p2', user_id: 'u1', weekday: 0, activity_id: 'walk', sort_order: 1 },
+      { id: 'p1', user_id: 'u1', weekday: 0, activity_id: 'lift', sort_order: 0, starts_on: '2026-12-01', ends_on: null },
+      { id: 'p2', user_id: 'u1', weekday: 0, activity_id: 'walk', sort_order: 1, starts_on: '2026-12-01', ends_on: null },
     ]
     const logs: ActivityLog[] = [
       {
@@ -88,7 +90,7 @@ describe('slotOutcome', () => {
 describe('missedPlannedItems', () => {
   it('lists planned activities that were not logged before today', () => {
     const slots: WeeklyPlanSlot[] = [
-      { id: 'p1', user_id: 'u1', weekday: 0, activity_id: 'walk', sort_order: 0 },
+      { id: 'p1', user_id: 'u1', weekday: 0, activity_id: 'walk', sort_order: 0, starts_on: '2026-12-01', ends_on: null },
     ]
     const missed = missedPlannedItems(
       slots,
@@ -97,7 +99,6 @@ describe('missedPlannedItems', () => {
       2,
       '2026-12-21',
       zone,
-      '2026-12-20',
     )
     assert.equal(missed.length, 1)
     assert.equal(missed[0]?.activityId, 'walk')
@@ -115,6 +116,7 @@ describe('totalsByCategory', () => {
         category: 'strength',
         default_duration_minutes: 40,
         created_at: utcIso('2026-12-01T00:00'),
+        archived_at: null,
       },
       {
         id: 'walk',
@@ -123,6 +125,7 @@ describe('totalsByCategory', () => {
         category: 'aerobic',
         default_duration_minutes: 40,
         created_at: utcIso('2026-12-01T00:00'),
+        archived_at: null,
       },
     ]
     const logs: ActivityLog[] = [
@@ -155,5 +158,51 @@ describe('totalsByCategory', () => {
       strengthSessions: 1,
       aerobicSessions: 1,
     })
+  })
+})
+
+describe('schedule history', () => {
+  // 2026-12-21 and 2026-12-28 are Mondays.
+  const walk: WeeklyPlanSlot = {
+    id: 'walk-mon',
+    user_id: 'u1',
+    weekday: 1,
+    activity_id: 'walk',
+    sort_order: 0,
+    starts_on: '2026-12-01',
+    ends_on: null,
+  }
+  const swim = { id: 'swim-mon', weekday: 1, activity_id: 'swim', sort_order: 1 }
+  const ids = (slots: WeeklyPlanSlot[], dayKey: string) => slotsForDay(slots, dayKey).map((slot) => slot.activity_id)
+
+  it('does not count a new activity as missed before it was planned', () => {
+    const slots = applyPlanChange([walk], 'u1', { removedIds: [], added: [swim] }, '2026-12-28')
+    const start = DateTime.fromISO('2026-12-15', { zone }).toJSDate()
+    const missed = missedPlannedItems(slots, [], start, 15, '2026-12-29', zone)
+    assert.deepEqual(
+      missed.map((item) => `${item.dayKey} ${item.activityId}`),
+      ['2026-12-21 walk', '2026-12-28 walk', '2026-12-28 swim'],
+    )
+  })
+
+  it('keeps a removed slot on the days before it was removed', () => {
+    const slots = applyPlanChange([walk], 'u1', { removedIds: ['walk-mon'], added: [] }, '2026-12-28')
+    assert.deepEqual(ids(slots, '2026-12-21'), ['walk'])
+    assert.deepEqual(ids(slots, '2026-12-28'), [])
+  })
+
+  it('drops a slot that was added and removed on the same day', () => {
+    const added = applyPlanChange([], 'u1', { removedIds: [], added: [swim] }, '2026-12-28')
+    assert.deepEqual(applyPlanChange(added, 'u1', { removedIds: ['swim-mon'], added: [] }, '2026-12-28'), [])
+  })
+
+  it('adds a slot once when a save is retried', () => {
+    const change = { removedIds: [], added: [swim] }
+    const once = applyPlanChange([walk], 'u1', change, '2026-12-28')
+    assert.deepEqual(applyPlanChange(once, 'u1', change, '2026-12-28'), once)
+  })
+
+  it('leaves another user’s slots alone', () => {
+    assert.deepEqual(applyPlanChange([walk], 'u2', { removedIds: ['walk-mon'], added: [] }, '2026-12-28'), [walk])
   })
 })

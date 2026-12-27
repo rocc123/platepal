@@ -125,6 +125,8 @@ export type Activity = {
   category: ActivityCategory
   default_duration_minutes: number | null
   created_at: string
+  /** Set when the activity is retired. Its logs still count in reports. */
+  archived_at: string | null
 }
 
 export type WeeklyPlanSlot = {
@@ -133,6 +135,10 @@ export type WeeklyPlanSlot = {
   weekday: number
   activity_id: string
   sort_order: number
+  /** First local day this slot counts, yyyy-MM-dd. */
+  starts_on: string
+  /** First local day it no longer counts, or null while it is current. */
+  ends_on: string | null
 }
 
 export type ActivityLog = {

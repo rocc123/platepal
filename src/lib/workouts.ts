@@ -43,13 +43,43 @@ export function parseDurationMinutes(value: string): number | null {
 export function logsOnDay(logs: ActivityLog[], dayKey: string): ActivityLog[] {
   return logs
     .filter((log) => workoutDayKey(log.performed_at, log.tz_name) === dayKey)
-    .sort((a, b) => a.performed_at.localeCompare(b.performed_at))
+    .sort((a, b) => a.performed_at.localeCompare(b.performed_at) || a.created_at.localeCompare(b.created_at))
 }
 
-export function slotsForWeekday(slots: WeeklyPlanSlot[], weekday: number): WeeklyPlanSlot[] {
+/** What was planned on that day, using the schedule as it stood then. */
+export function slotsForDay(slots: WeeklyPlanSlot[], dayKey: string): WeeklyPlanSlot[] {
+  const weekday = DateTime.fromISO(dayKey, { zone: 'utc' }).weekday % 7
   return slots
-    .filter((slot) => slot.weekday === weekday)
+    .filter(
+      (slot) =>
+        slot.weekday === weekday && slot.starts_on <= dayKey && (slot.ends_on == null || dayKey < slot.ends_on),
+    )
     .sort((a, b) => a.sort_order - b.sort_order)
+}
+
+export type PlanChange = {
+  removedIds: string[]
+  added: Array<Pick<WeeklyPlanSlot, 'id' | 'weekday' | 'activity_id' | 'sort_order'>>
+}
+
+/** Same rules as the save_weekly_plan database function, for local mode. */
+export function applyPlanChange(
+  slots: WeeklyPlanSlot[],
+  userId: string,
+  change: PlanChange,
+  todayKey: string,
+): WeeklyPlanSlot[] {
+  const removed = new Set(change.removedIds)
+  const kept = slots.flatMap((slot) => {
+    if (slot.user_id !== userId || !removed.has(slot.id)) return [slot]
+    if (slot.starts_on >= todayKey) return []
+    return [slot.ends_on == null ? { ...slot, ends_on: todayKey } : slot]
+  })
+  const existing = new Set(kept.map((slot) => slot.id))
+  const added = change.added
+    .filter((slot) => !existing.has(slot.id))
+    .map((slot) => ({ ...slot, user_id: userId, starts_on: todayKey, ends_on: null }))
+  return [...kept, ...added]
 }
 
 export function logForActivity(logs: ActivityLog[], activityId: string): ActivityLog | null {
@@ -86,25 +116,17 @@ export function outcomeLabel(outcome: SlotOutcome): string {
   return 'Due today'
 }
 
-export function accountabilityStartKey(activities: Activity[], zone = appZone()): string | null {
-  if (!activities.length) return null
-  return activities
-    .map((activity) => workoutDayKey(activity.created_at, zone))
-    .sort()[0] ?? null
-}
-
 export function weekPlanStatus(
   slots: WeeklyPlanSlot[],
   logs: ActivityLog[],
   weekStart: Date,
   zone = appZone(),
   todayKey = localDayKey(new Date(), zone),
-  startKey: string | null = null,
 ): DayPlanStatus[] {
   return trainingWeekDays(weekStart, zone).map((date) => {
     const dayKey = localDayKey(date, zone)
     const weekday = weekdayIndex(date, zone)
-    const daySlots = slotsForWeekday(slots, weekday)
+    const daySlots = slotsForDay(slots, dayKey)
     const dayLogs = logsOnDay(logs, dayKey)
     const doneCount = daySlots.filter((slot) => isSlotDone(slot, dayLogs)).length
     return {
@@ -114,8 +136,7 @@ export function weekPlanStatus(
       weekdayLabel: WEEKDAY_LABELS[weekday],
       slots: daySlots,
       doneCount,
-      missedCount:
-        dayKey < todayKey && (startKey == null || dayKey >= startKey) ? daySlots.length - doneCount : 0,
+      missedCount: dayKey < todayKey ? daySlots.length - doneCount : 0,
     }
   })
 }
@@ -153,7 +174,6 @@ export function missedPlannedItems(
   days: number,
   todayKey: string,
   zone = appZone(),
-  startKey: string | null = null,
 ): MissedItem[] {
   const startDay = DateTime.fromJSDate(start).setZone(zone).startOf('day')
   const missed: MissedItem[] = []
@@ -161,8 +181,7 @@ export function missedPlannedItems(
     const date = startDay.plus({ days: index })
     const dayKey = date.toFormat('yyyy-LL-dd')
     if (dayKey >= todayKey) continue
-    if (startKey && dayKey < startKey) continue
-    const daySlots = slotsForWeekday(slots, date.weekday % 7)
+    const daySlots = slotsForDay(slots, dayKey)
     const dayLogs = logsOnDay(logs, dayKey)
     for (const slot of daySlots) {
       if (!isSlotDone(slot, dayLogs)) {

@@ -1,6 +1,7 @@
 import { getSupabase, usingLocalData } from './supabase'
 import { STARTER_ACTIVITIES, STARTER_WEEK } from './starterPlan'
-import { isActivityCategory } from './workouts'
+import { localDayKey } from './dates'
+import { applyPlanChange, isActivityCategory, type PlanChange } from './workouts'
 import type { Activity, ActivityCategory, ActivityLog, WeeklyPlanSlot } from './types'
 
 const DB_KEY = 'plate-pal-training'
@@ -43,6 +44,7 @@ function normalizeActivity(row: Record<string, unknown>): Activity {
     category: isActivityCategory(row.category) ? row.category : 'aerobic',
     default_duration_minutes: asNumber(row.default_duration_minutes),
     created_at: String(row.created_at ?? new Date().toISOString()),
+    archived_at: (row.archived_at as string | null) ?? null,
   }
 }
 
@@ -53,6 +55,8 @@ function normalizeSlot(row: Record<string, unknown>): WeeklyPlanSlot {
     weekday: Number(row.weekday ?? 0),
     activity_id: String(row.activity_id),
     sort_order: Number(row.sort_order ?? 0),
+    starts_on: String(row.starts_on),
+    ends_on: (row.ends_on as string | null) ?? null,
   }
 }
 
@@ -70,6 +74,7 @@ function normalizeLog(row: Record<string, unknown>): ActivityLog {
   }
 }
 
+/** Includes archived activities, so past logs keep their name and category. */
 export async function fetchActivities(userId: string): Promise<Activity[]> {
   if (usingLocalData) {
     return readDb()
@@ -98,6 +103,7 @@ export async function createActivity(userId: string, input: ActivityInput): Prom
       category: input.category,
       default_duration_minutes: input.default_duration_minutes,
       created_at: new Date().toISOString(),
+      archived_at: null,
     }
     const db = readDb()
     db.activities.push(row)
@@ -141,19 +147,38 @@ export async function updateActivity(id: string, userId: string, input: Activity
   if (!data?.length) throw new Error('Activity not found.')
 }
 
-export async function deleteActivity(id: string, userId: string): Promise<void> {
+async function setArchivedAt(id: string, userId: string, archivedAt: string | null): Promise<void> {
   if (usingLocalData) {
     const db = readDb()
-    db.activities = db.activities.filter((row) => !(row.id === id && row.user_id === userId))
-    db.weekly_slots = db.weekly_slots.filter((row) => row.activity_id !== id)
-    db.logs = db.logs.filter((row) => row.activity_id !== id)
+    const found = db.activities.find((row) => row.id === id && row.user_id === userId)
+    if (!found) throw new Error('Activity not found.')
+    found.archived_at = archivedAt
     writeDb(db)
     return
   }
-  const { error } = await getSupabase().from('activities').delete().eq('id', id).eq('user_id', userId)
+  const { data, error } = await getSupabase()
+    .from('activities')
+    .update({ archived_at: archivedAt })
+    .eq('id', id)
+    .eq('user_id', userId)
+    .select('id')
   if (error) throw new Error(error.message)
+  if (!data?.length) throw new Error('Activity not found.')
 }
 
+/** Takes the activity off the schedule from today. Logged sessions are kept. */
+export async function archiveActivity(id: string, userId: string): Promise<void> {
+  const slots = await fetchWeeklyPlan(userId)
+  const removedIds = slots.filter((slot) => slot.activity_id === id && slot.ends_on == null).map((slot) => slot.id)
+  if (removedIds.length) await saveWeeklyPlan(userId, { removedIds, added: [] })
+  await setArchivedAt(id, userId, new Date().toISOString())
+}
+
+export async function restoreActivity(id: string, userId: string): Promise<void> {
+  await setArchivedAt(id, userId, null)
+}
+
+/** Includes ended slots, so past days keep the plan they had. */
 export async function fetchWeeklyPlan(userId: string): Promise<WeeklyPlanSlot[]> {
   if (usingLocalData) {
     return readDb()
@@ -170,31 +195,20 @@ export async function fetchWeeklyPlan(userId: string): Promise<WeeklyPlanSlot[]>
   return ((data ?? []) as Record<string, unknown>[]).map(normalizeSlot)
 }
 
-export async function saveWeeklyPlan(
-  userId: string,
-  slots: Array<Pick<WeeklyPlanSlot, 'weekday' | 'activity_id' | 'sort_order'>>,
-): Promise<void> {
+/** Changes apply from today. Earlier days keep the schedule they had. */
+export async function saveWeeklyPlan(userId: string, change: PlanChange): Promise<void> {
+  const todayKey = localDayKey(new Date())
   if (usingLocalData) {
     const db = readDb()
-    db.weekly_slots = db.weekly_slots.filter((row) => row.user_id !== userId)
-    for (const slot of slots) {
-      db.weekly_slots.push({
-        id: crypto.randomUUID(),
-        user_id: userId,
-        weekday: slot.weekday,
-        activity_id: slot.activity_id,
-        sort_order: slot.sort_order,
-      })
-    }
+    db.weekly_slots = applyPlanChange(db.weekly_slots, userId, change, todayKey)
     writeDb(db)
     return
   }
-  const { error: deleteError } = await getSupabase().from('weekly_plan_slots').delete().eq('user_id', userId)
-  if (deleteError) throw new Error(deleteError.message)
-  if (!slots.length) return
-  const { error } = await getSupabase()
-    .from('weekly_plan_slots')
-    .insert(slots.map((slot) => ({ user_id: userId, ...slot })))
+  const { error } = await getSupabase().rpc('save_weekly_plan', {
+    p_removed: change.removedIds,
+    p_added: change.added,
+    p_today: todayKey,
+  })
   if (error) throw new Error(error.message)
 }
 
@@ -299,17 +313,13 @@ export async function applyStarterPlan(userId: string): Promise<void> {
     activityIds.set(activity.key, created.id)
   }
 
-  const counters = new Map<number, number>()
-  await saveWeeklyPlan(
-    userId,
-    STARTER_WEEK.map((slot) => {
-      const sort = counters.get(slot.weekday) ?? 0
-      counters.set(slot.weekday, sort + 1)
-      return {
-        weekday: slot.weekday,
-        activity_id: activityIds.get(slot.activityKey) as string,
-        sort_order: sort,
-      }
-    }),
-  )
+  await saveWeeklyPlan(userId, {
+    removedIds: [],
+    added: STARTER_WEEK.map((slot, index) => ({
+      id: crypto.randomUUID(),
+      weekday: slot.weekday,
+      activity_id: activityIds.get(slot.activityKey) as string,
+      sort_order: index,
+    })),
+  })
 }

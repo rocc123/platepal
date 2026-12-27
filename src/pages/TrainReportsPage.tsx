@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useUser } from '../components/AuthGate'
 import { addDays, localDayKey, startOfLocalDay, startOfNextLocalDay, weekdayShort } from '../lib/dates'
 import { fetchActivities, fetchLogsForRange, fetchWeeklyPlan } from '../lib/workoutStore'
-import { accountabilityStartKey, dailyCategoryMinutes, missedPlannedItems, totalsByCategory } from '../lib/workouts'
+import { dailyCategoryMinutes, missedPlannedItems, totalsByCategory } from '../lib/workouts'
 import type { Activity, ActivityLog, WeeklyPlanSlot } from '../lib/types'
 
 type RangeDays = 7 | 14 | 30
@@ -90,8 +90,8 @@ export function TrainReportsPage() {
   const aerobicDays = points.filter((point) => point.aerobicMinutes > 0).length
   const todayKey = localDayKey(new Date())
   const missed = useMemo(
-    () => missedPlannedItems(slots, logs, start, range, todayKey, undefined, accountabilityStartKey(activities)),
-    [slots, logs, start, range, todayKey, activities],
+    () => missedPlannedItems(slots, logs, start, range, todayKey),
+    [slots, logs, start, range, todayKey],
   )
   const activityById = useMemo(() => new Map(activities.map((activity) => [activity.id, activity])), [activities])
 

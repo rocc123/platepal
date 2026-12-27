@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useUser } from '../components/AuthGate'
 import {
@@ -26,16 +26,14 @@ import {
   logForActivity,
   logsOnDay,
   parseDurationMinutes,
-  accountabilityStartKey,
   categoryLabel,
   missedPlannedItems,
   outcomeLabel,
   scheduleScore,
   slotOutcome,
-  slotsForWeekday,
+  slotsForDay,
   startOfTrainingWeek,
   totalsByCategory,
-  weekdayIndex,
   weekPlanStatus,
   workoutDayKey,
 } from '../lib/workouts'
@@ -48,6 +46,9 @@ export function TrainPage() {
   const [activities, setActivities] = useState<Activity[]>([])
   const [slots, setSlots] = useState<WeeklyPlanSlot[]>([])
   const [logs, setLogs] = useState<ActivityLog[]>([])
+  /** The last 7 days from today, whichever week is on screen. */
+  const [recentLogs, setRecentLogs] = useState<ActivityLog[]>([])
+  const latestLoad = useRef(0)
   const [minutes, setMinutes] = useState<Record<string, string>>({})
   const [extraActivityId, setExtraActivityId] = useState('')
   const [extraMinutes, setExtraMinutes] = useState('')
@@ -67,16 +68,19 @@ export function TrainPage() {
   }
 
   async function reload() {
-    const start = startOfLocalDay(addDays(weekStart, -7))
-    const end = startOfNextLocalDay(addDays(weekStart, 6))
-    const [nextActivities, nextSlots, nextLogs] = await Promise.all([
+    const loadId = ++latestLoad.current
+    const [nextActivities, nextSlots, nextLogs, nextRecentLogs] = await Promise.all([
       fetchActivities(user.id),
       fetchWeeklyPlan(user.id),
-      fetchLogsForRange(user.id, start, end),
+      fetchLogsForRange(user.id, startOfLocalDay(weekStart), startOfNextLocalDay(addDays(weekStart, 6))),
+      fetchLogsForRange(user.id, startOfLocalDay(addDays(new Date(), -6)), startOfNextLocalDay(new Date())),
     ])
+    // A slower load for a week we already left must not replace this one.
+    if (loadId !== latestLoad.current) return
     setActivities(nextActivities)
     setSlots(nextSlots)
     setLogs(nextLogs)
+    setRecentLogs(nextRecentLogs)
   }
 
   useEffect(() => {
@@ -102,45 +106,53 @@ export function TrainPage() {
     }
   }, [user.id, weekStartKey])
 
+  const pickable = activities.filter((activity) => activity.archived_at == null)
   const activityById = useMemo(() => new Map(activities.map((row) => [row.id, row])), [activities])
-  const startKey = useMemo(() => accountabilityStartKey(activities), [activities])
   const week = useMemo(
-    () => weekPlanStatus(slots, logs, weekStart, undefined, todayKey, startKey),
-    [slots, logs, weekStart, todayKey, startKey],
+    () => weekPlanStatus(slots, logs, weekStart, undefined, todayKey),
+    [slots, logs, weekStart, todayKey],
   )
   const score = useMemo(() => scheduleScore(week, todayKey), [week, todayKey])
-  const daySlots = slotsForWeekday(slots, weekdayIndex(day))
+  const daySlots = slotsForDay(slots, dayKey)
   const dayLogs = logsOnDay(logs, dayKey)
   const plannedIds = new Set(daySlots.map((slot) => slot.activity_id))
-  const extraLogs = dayLogs.filter((log) => !plannedIds.has(log.activity_id))
+  // The checklist shows the first session of a planned activity; any others are listed on their own.
+  const extraLogs = dayLogs.filter(
+    (log) => !plannedIds.has(log.activity_id) || logForActivity(dayLogs, log.activity_id) !== log,
+  )
   const weekEndKey = localDayKey(addDays(weekStart, 6))
   const weekLogs = logs.filter((log) => {
     const key = workoutDayKey(log.performed_at, log.tz_name)
     return key >= weekStartKey && key <= weekEndKey
   })
   const weekTotals = totalsByCategory(weekLogs, activities)
-  const recentMisses = missedPlannedItems(
-    slots,
-    logs,
-    addDays(new Date(), -6),
-    7,
-    todayKey,
-    undefined,
-    startKey,
-  )
+  const recentMisses = missedPlannedItems(slots, recentLogs, addDays(new Date(), -6), 7, todayKey)
+
+  const draftKey = (activityId: string) => `${dayKey}:${activityId}`
+
+  function clearDraft(activityId: string) {
+    setMinutes(({ [draftKey(activityId)]: _cleared, ...rest }) => rest)
+  }
 
   function minutesFor(activity: Activity, log: ActivityLog | null): string {
-    if (minutes[activity.id] != null) return minutes[activity.id]
+    const draft = minutes[draftKey(activity.id)]
+    if (draft != null) return draft
     if (log) return String(log.duration_minutes)
     return activity.default_duration_minutes == null ? '' : String(activity.default_duration_minutes)
   }
 
-  async function markDone(activity: Activity, existing: ActivityLog | null, rawMinutes?: string) {
-    const duration = parseDurationMinutes(rawMinutes ?? minutesFor(activity, existing))
+  /** Updates `existing`, or logs a new session when it is null. Resolves true once saved. */
+  async function saveSession(
+    activity: Activity,
+    existing: ActivityLog | null,
+    rawMinutes: string,
+  ): Promise<boolean> {
+    const duration = parseDurationMinutes(rawMinutes)
     if (duration == null) {
       setError('Enter how many minutes.')
-      return
+      return false
     }
+    let saved = false
     setBusyId(activity.id)
     setError(null)
     try {
@@ -157,12 +169,19 @@ export function TrainPage() {
           notes: null,
         })
       }
+      saved = true
       await reload()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save that activity.')
     } finally {
       setBusyId(null)
     }
+    // Still true if only the refresh failed, so a retry does not log the session twice.
+    return saved
+  }
+
+  async function markDone(activity: Activity, existing: ActivityLog | null) {
+    if (await saveSession(activity, existing, minutesFor(activity, existing))) clearDraft(activity.id)
   }
 
   async function undo(log: ActivityLog) {
@@ -170,6 +189,7 @@ export function TrainPage() {
     setError(null)
     try {
       await deleteLog(log.id, user.id)
+      clearDraft(log.activity_id)
       await reload()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not undo that activity.')
@@ -197,7 +217,7 @@ export function TrainPage() {
       setError('Choose an activity.')
       return
     }
-    await markDone(activity, logForActivity(dayLogs, activity.id), extraMinutes)
+    if (!(await saveSession(activity, null, extraMinutes))) return
     setExtraActivityId('')
     setExtraMinutes('')
   }
@@ -272,65 +292,6 @@ export function TrainPage() {
 
       {!loading && activities.length > 0 ? (
         <>
-          {recentMisses.length ? (
-            <section className="card page">
-              <span className="goal-label missed-label">Missed</span>
-              {recentMisses.map((item) => (
-                <button
-                  key={`${item.dayKey}-${item.activityId}`}
-                  type="button"
-                  className="miss-row"
-                  onClick={() => goTo(item.date)}
-                >
-                  <strong>{activityById.get(item.activityId)?.name ?? 'Activity'}</strong>
-                  <span>{formatDayLabel(item.date)}</span>
-                </button>
-              ))}
-            </section>
-          ) : null}
-
-          <section className="card page">
-            <div className="goal-head">
-              <span className="goal-label">Week schedule</span>
-              <Link className="text-back" to="/train/plan">
-                Edit schedule
-              </Link>
-            </div>
-            <div className="week-board">
-              {week.map((item) => (
-                <button
-                  key={item.dayKey}
-                  type="button"
-                  className={`week-board-day${item.dayKey === dayKey ? ' on' : ''}${item.missedCount ? ' missed' : ''}`}
-                  onClick={() => goTo(item.date)}
-                >
-                  <span className="week-board-label">
-                    {item.weekdayLabel}
-                    {item.slots.length ? ` · ${item.doneCount}/${item.slots.length}` : ''}
-                  </span>
-                  {item.slots.length === 0 ? (
-                    <span className="muted">Rest</span>
-                  ) : (
-                    item.slots.map((slot) => {
-                      const activity = activityById.get(slot.activity_id)
-                      const dayLogsForItem = logsOnDay(logs, item.dayKey)
-                      const done = isSlotDone(slot, dayLogsForItem)
-                      const outcome =
-                        startKey && item.dayKey < startKey && !done
-                          ? 'upcoming'
-                          : slotOutcome(done, item.dayKey, todayKey)
-                      return (
-                        <span key={slot.id} className={`week-board-item ${outcome}`}>
-                          {activity?.name ?? 'Activity'} · {outcomeLabel(outcome)}
-                        </span>
-                      )
-                    })
-                  )}
-                </button>
-              ))}
-            </div>
-          </section>
-
           <section className="card page">
             <div className="goal-head">
               <span className="goal-label">Log {formatDayLabel(day)}</span>
@@ -344,8 +305,7 @@ export function TrainPage() {
                   if (!activity) return null
                   const log = logForActivity(dayLogs, activity.id)
                   const done = isSlotDone(slot, dayLogs)
-                  const outcome =
-                    startKey && dayKey < startKey && !done ? 'upcoming' : slotOutcome(done, dayKey, todayKey)
+                  const outcome = slotOutcome(done, dayKey, todayKey)
                   return (
                     <article className={`check-row${done ? ' done' : ''}${outcome === 'missed' ? ' missed' : ''}`} key={slot.id}>
                       <div>
@@ -368,7 +328,7 @@ export function TrainPage() {
                           inputMode="decimal"
                           value={minutesFor(activity, log)}
                           onChange={(event) =>
-                            setMinutes((current) => ({ ...current, [activity.id]: event.target.value }))
+                            setMinutes((current) => ({ ...current, [draftKey(activity.id)]: event.target.value }))
                           }
                         />
                       </label>
@@ -419,7 +379,12 @@ export function TrainPage() {
                       <strong>{activity?.name ?? 'Activity'}</strong>
                       <span className="muted">{log.duration_minutes} min</span>
                     </div>
-                    <button type="button" className="btn-secondary" onClick={() => void undo(log)}>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={busyId === log.activity_id}
+                      onClick={() => void undo(log)}
+                    >
                       Undo
                     </button>
                   </div>
@@ -434,7 +399,7 @@ export function TrainPage() {
               <span>Activity</span>
               <select value={extraActivityId} onChange={(event) => setExtraActivityId(event.target.value)}>
                 <option value="">Choose</option>
-                {activities.map((activity) => (
+                {pickable.map((activity) => (
                   <option key={activity.id} value={activity.id}>
                     {activity.name}
                   </option>
@@ -447,17 +412,73 @@ export function TrainPage() {
                 type="number"
                 inputMode="decimal"
                 value={extraMinutes}
-                onChange={(event) => {
-                  setExtraMinutes(event.target.value)
-                  if (extraActivityId) {
-                    setMinutes((current) => ({ ...current, [extraActivityId]: event.target.value }))
-                  }
-                }}
+                onChange={(event) => setExtraMinutes(event.target.value)}
               />
             </label>
-            <button type="button" className="btn-secondary" onClick={() => void logExtra()}>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busyId != null}
+              onClick={() => void logExtra()}
+            >
               Log
             </button>
+          </section>
+
+          {recentMisses.length ? (
+            <section className="card page">
+              <span className="goal-label missed-label">Missed</span>
+              {recentMisses.map((item) => (
+                <button
+                  key={`${item.dayKey}-${item.activityId}`}
+                  type="button"
+                  className="miss-row"
+                  onClick={() => goTo(item.date)}
+                >
+                  <strong>{activityById.get(item.activityId)?.name ?? 'Activity'}</strong>
+                  <span>{formatDayLabel(item.date)}</span>
+                </button>
+              ))}
+            </section>
+          ) : null}
+
+          <section className="card page">
+            <div className="goal-head">
+              <span className="goal-label">Week schedule</span>
+              <Link className="text-back" to="/train/plan">
+                Edit schedule
+              </Link>
+            </div>
+            <div className="week-board">
+              {week.map((item) => (
+                <button
+                  key={item.dayKey}
+                  type="button"
+                  className={`week-board-day${item.dayKey === dayKey ? ' on' : ''}${item.missedCount ? ' missed' : ''}`}
+                  onClick={() => goTo(item.date)}
+                >
+                  <span className="week-board-label">
+                    {item.weekdayLabel}
+                    {item.slots.length ? ` · ${item.doneCount}/${item.slots.length}` : ''}
+                  </span>
+                  {item.slots.length === 0 ? (
+                    <span className="muted">Rest</span>
+                  ) : (
+                    item.slots.map((slot) => {
+                      const activity = activityById.get(slot.activity_id)
+                      const dayLogsForItem = logsOnDay(logs, item.dayKey)
+                      const done = isSlotDone(slot, dayLogsForItem)
+                      const outcome = slotOutcome(done, item.dayKey, todayKey)
+                      return (
+                        <span key={slot.id} className={`week-board-item ${outcome}`}>
+                          {activity?.name ?? 'Activity'} · {outcomeLabel(outcome)}
+                        </span>
+                      )
+                    })
+                  )}
+                </button>
+              ))}
+            </div>
           </section>
         </>
       ) : null}
