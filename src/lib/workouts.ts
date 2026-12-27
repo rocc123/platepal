@@ -79,6 +79,13 @@ export function slotOutcome(done: boolean, dayKey: string, todayKey: string): Sl
   return 'due'
 }
 
+export function outcomeLabel(outcome: SlotOutcome): string {
+  if (outcome === 'done') return 'Done'
+  if (outcome === 'missed') return 'Missed'
+  if (outcome === 'upcoming') return 'Upcoming'
+  return 'Due today'
+}
+
 export function accountabilityStartKey(activities: Activity[], zone = appZone()): string | null {
   if (!activities.length) return null
   return activities

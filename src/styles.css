@@ -1605,6 +1605,74 @@ textarea {
   display: block;
 }
 
+.train-day {
+  margin: 0;
+  flex: 1;
+  text-align: center;
+  font-family: var(--display);
+  font-size: 1.35rem;
+  font-weight: 560;
+}
+
+.week-board {
+  display: grid;
+  gap: 8px;
+}
+
+.week-board-day {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  min-height: 0;
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+}
+
+.week-board-day.on {
+  border-color: var(--ink);
+}
+
+.week-board-day.missed {
+  border-color: #e3b8bb;
+  background: #fdf6f6;
+}
+
+.week-board-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.week-board-item {
+  font-size: 0.92rem;
+}
+
+.week-board-item.done {
+  color: var(--protein);
+}
+
+.week-board-item.missed {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.miss-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--danger);
+  text-align: left;
+}
+
 .train-links {
   display: flex;
   flex-wrap: wrap;

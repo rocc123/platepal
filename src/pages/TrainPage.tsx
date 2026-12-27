@@ -28,6 +28,8 @@ import {
   parseDurationMinutes,
   accountabilityStartKey,
   categoryLabel,
+  missedPlannedItems,
+  outcomeLabel,
   scheduleScore,
   slotOutcome,
   slotsForWeekday,
@@ -35,6 +37,7 @@ import {
   totalsByCategory,
   weekdayIndex,
   weekPlanStatus,
+  workoutDayKey,
 } from '../lib/workouts'
 import type { Activity, ActivityLog, WeeklyPlanSlot } from '../lib/types'
 
@@ -64,7 +67,7 @@ export function TrainPage() {
   }
 
   async function reload() {
-    const start = startOfLocalDay(weekStart)
+    const start = startOfLocalDay(addDays(weekStart, -7))
     const end = startOfNextLocalDay(addDays(weekStart, 6))
     const [nextActivities, nextSlots, nextLogs] = await Promise.all([
       fetchActivities(user.id),
@@ -110,7 +113,21 @@ export function TrainPage() {
   const dayLogs = logsOnDay(logs, dayKey)
   const plannedIds = new Set(daySlots.map((slot) => slot.activity_id))
   const extraLogs = dayLogs.filter((log) => !plannedIds.has(log.activity_id))
-  const weekTotals = totalsByCategory(logs, activities)
+  const weekEndKey = localDayKey(addDays(weekStart, 6))
+  const weekLogs = logs.filter((log) => {
+    const key = workoutDayKey(log.performed_at, log.tz_name)
+    return key >= weekStartKey && key <= weekEndKey
+  })
+  const weekTotals = totalsByCategory(weekLogs, activities)
+  const recentMisses = missedPlannedItems(
+    slots,
+    logs,
+    addDays(new Date(), -6),
+    7,
+    todayKey,
+    undefined,
+    startKey,
+  )
 
   function minutesFor(activity: Activity, log: ActivityLog | null): string {
     if (minutes[activity.id] != null) return minutes[activity.id]
@@ -187,11 +204,17 @@ export function TrainPage() {
 
   return (
     <div className="page">
+      <div className="top">
+        <h1>Train</h1>
+        <Link className="text-back" to="/train/plan">
+          Edit schedule
+        </Link>
+      </div>
       <div className="date-nav">
         <button type="button" className="icon-btn" onClick={() => goTo(addDays(day, -1))} aria-label="Previous day">
           ‹
         </button>
-        <h1>{formatDayLabel(day)}</h1>
+        <h2 className="train-day">{formatDayLabel(day)}</h2>
         <button type="button" className="icon-btn" onClick={() => goTo(addDays(day, 1))} aria-label="Next day">
           ›
         </button>
@@ -199,6 +222,20 @@ export function TrainPage() {
 
       {loading ? <p className="status">Loading…</p> : null}
       {error ? <p className="error">{error}</p> : null}
+
+      {!loading && activities.length > 0 ? (
+        <section className="card goal-stack">
+          <div className="goal-head">
+            <span className="goal-label">This week</span>
+            <Link className="text-back" to="/train/reports">
+              Reports
+            </Link>
+          </div>
+          <p className="lede">
+            {score.done} done this week · {recentMisses.length} missed in the last 7 days · {score.remaining} still open
+          </p>
+        </section>
+      ) : null}
 
       {!loading ? (
         <section className="card week-strip" aria-label="This week">
@@ -235,12 +272,68 @@ export function TrainPage() {
 
       {!loading && activities.length > 0 ? (
         <>
+          {recentMisses.length ? (
+            <section className="card page">
+              <span className="goal-label missed-label">Missed</span>
+              {recentMisses.map((item) => (
+                <button
+                  key={`${item.dayKey}-${item.activityId}`}
+                  type="button"
+                  className="miss-row"
+                  onClick={() => goTo(item.date)}
+                >
+                  <strong>{activityById.get(item.activityId)?.name ?? 'Activity'}</strong>
+                  <span>{formatDayLabel(item.date)}</span>
+                </button>
+              ))}
+            </section>
+          ) : null}
+
           <section className="card page">
             <div className="goal-head">
-              <span className="goal-label">Schedule</span>
+              <span className="goal-label">Week schedule</span>
               <Link className="text-back" to="/train/plan">
                 Edit schedule
               </Link>
+            </div>
+            <div className="week-board">
+              {week.map((item) => (
+                <button
+                  key={item.dayKey}
+                  type="button"
+                  className={`week-board-day${item.dayKey === dayKey ? ' on' : ''}${item.missedCount ? ' missed' : ''}`}
+                  onClick={() => goTo(item.date)}
+                >
+                  <span className="week-board-label">
+                    {item.weekdayLabel}
+                    {item.slots.length ? ` · ${item.doneCount}/${item.slots.length}` : ''}
+                  </span>
+                  {item.slots.length === 0 ? (
+                    <span className="muted">Rest</span>
+                  ) : (
+                    item.slots.map((slot) => {
+                      const activity = activityById.get(slot.activity_id)
+                      const dayLogsForItem = logsOnDay(logs, item.dayKey)
+                      const done = isSlotDone(slot, dayLogsForItem)
+                      const outcome =
+                        startKey && item.dayKey < startKey && !done
+                          ? 'upcoming'
+                          : slotOutcome(done, item.dayKey, todayKey)
+                      return (
+                        <span key={slot.id} className={`week-board-item ${outcome}`}>
+                          {activity?.name ?? 'Activity'} · {outcomeLabel(outcome)}
+                        </span>
+                      )
+                    })
+                  )}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="card page">
+            <div className="goal-head">
+              <span className="goal-label">Log {formatDayLabel(day)}</span>
             </div>
             {daySlots.length === 0 ? (
               <p className="status">Nothing planned for this day. Assign activities on the schedule.</p>
@@ -370,20 +463,9 @@ export function TrainPage() {
       ) : null}
 
       {!loading && activities.length > 0 ? (
-        <section className="card goal-stack">
-          <div className="goal-head">
-            <span className="goal-label">This week</span>
-            <Link className="text-back" to="/train/reports">
-              Reports
-            </Link>
-          </div>
-          <p className="lede">
-            {score.done} done · {score.missed} missed · {score.remaining} still open
-          </p>
-          <p className="lede">
-            Strength {Math.round(weekTotals.strengthMinutes)} min · Aerobic {Math.round(weekTotals.aerobicMinutes)} min
-          </p>
-        </section>
+        <p className="lede">
+          Strength {Math.round(weekTotals.strengthMinutes)} min · Aerobic {Math.round(weekTotals.aerobicMinutes)} min
+        </p>
       ) : null}
 
       <div className="train-links">
