@@ -768,18 +768,6 @@ textarea {
   grid-template-columns: 1fr 1fr 1fr 1fr;
 }
 
-.kind-toggle {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 8px;
-}
-
-.kind-toggle .btn,
-.kind-toggle .btn-secondary {
-  padding: 0 8px;
-  font-size: 0.82rem;
-}
-
 .period-toggle .btn,
 .period-toggle .btn-secondary,
 .range-toggle .btn,
@@ -966,6 +954,11 @@ textarea {
   background: var(--protein);
 }
 
+.day-rhythm-track.untracked,
+.day-rhythm-swatch.untracked {
+  background: repeating-linear-gradient(135deg, #e3e9ee 0 4px, #f4f7f9 4px 8px);
+}
+
 .rhythm-chart {
   display: grid;
   gap: 7px;
@@ -1034,6 +1027,27 @@ textarea {
   font-size: 0.68rem;
   color: var(--muted);
   overflow: hidden;
+}
+
+.chart.dense {
+  gap: 2px;
+}
+
+/* Labels are wider than a bar, so let them run past it and end at its right edge. */
+.chart.dense .chart-col {
+  grid-template-rows: 120px 1.1em;
+  justify-items: end;
+}
+
+.chart.dense .chart-track {
+  width: 100%;
+}
+
+.chart.dense .chart-col span {
+  overflow: visible;
+  white-space: nowrap;
+  direction: rtl;
+  width: 0;
 }
 
 .chart-num {
@@ -1686,36 +1700,6 @@ textarea {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
-}
-
-.last-session {
-  margin: 0;
-  color: var(--fiber);
-  font-size: 0.88rem;
-  font-weight: 600;
-}
-
-.progress-flag {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--protein-soft);
-  color: var(--protein);
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-
-.set-row {
-  display: grid;
-  grid-template-columns: 3.4rem minmax(0, 1fr) minmax(0, 1fr);
-  gap: 8px;
-  align-items: center;
-}
-
-.set-row span {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--muted);
 }
 
 @media (prefers-reduced-motion: reduce) {

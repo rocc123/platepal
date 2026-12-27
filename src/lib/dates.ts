@@ -97,6 +97,11 @@ export function weekdayShort(date: Date, zone = appZone()): string {
   return DateTime.fromJSDate(date).setZone(zone).toFormat('ccc')
 }
 
+/** Month and day in the device's own order, such as 12/5. */
+export function formatShortDate(date: Date, zone = appZone()): string {
+  return DateTime.fromJSDate(date).setZone(zone).toLocaleString({ month: 'numeric', day: 'numeric' })
+}
+
 export function defaultWhenForDay(day: Date, zone = appZone()): DateTime {
   const now = DateTime.local().setZone(zone)
   const target = DateTime.fromJSDate(day).setZone(zone)

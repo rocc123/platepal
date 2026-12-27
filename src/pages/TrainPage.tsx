@@ -42,7 +42,6 @@ import type { Activity, ActivityLog, WeeklyPlanSlot } from '../lib/types'
 export function TrainPage() {
   const user = useUser()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [day, setDay] = useState(() => parseLocalDayKey(searchParams.get('d')) ?? new Date())
   const [activities, setActivities] = useState<Activity[]>([])
   const [slots, setSlots] = useState<WeeklyPlanSlot[]>([])
   const [logs, setLogs] = useState<ActivityLog[]>([])
@@ -51,18 +50,22 @@ export function TrainPage() {
   const latestLoad = useRef(0)
   const [minutes, setMinutes] = useState<Record<string, string>>({})
   const [extraActivityId, setExtraActivityId] = useState('')
-  const [extraMinutes, setExtraMinutes] = useState('')
+  /** Null until typed, which means the chosen activity's default. */
+  const [extraDraft, setExtraDraft] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadAttempt, setLoadAttempt] = useState(0)
 
+  // The URL is the only record of the open day, so the Train tab (no ?d=) always lands on today.
+  const day = parseLocalDayKey(searchParams.get('d')) ?? new Date()
   const weekStart = startOfTrainingWeek(day)
   const weekStartKey = localDayKey(weekStart)
   const dayKey = localDayKey(day)
   const todayKey = localDayKey(new Date())
 
   function goTo(next: Date) {
-    setDay(next)
     if (isSameLocalDay(next, new Date())) setSearchParams({})
     else setSearchParams({ d: localDayKey(next) })
   }
@@ -84,19 +87,15 @@ export function TrainPage() {
   }
 
   useEffect(() => {
-    const fromUrl = parseLocalDayKey(searchParams.get('d'))
-    if (fromUrl && !isSameLocalDay(fromUrl, day)) setDay(fromUrl)
-  }, [searchParams, day])
-
-  useEffect(() => {
     let active = true
     setLoading(true)
+    setLoadFailed(false)
+    setError(null)
     reload()
-      .then(() => {
-        if (active) setError(null)
-      })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : 'Could not load training.')
+        if (!active) return
+        setLoadFailed(true)
+        setError(err instanceof Error ? err.message : 'Could not load training.')
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -104,15 +103,13 @@ export function TrainPage() {
     return () => {
       active = false
     }
-  }, [user.id, weekStartKey])
+  }, [user.id, weekStartKey, loadAttempt])
 
+  const ready = !loading && !loadFailed
   const pickable = activities.filter((activity) => activity.archived_at == null)
   const activityById = useMemo(() => new Map(activities.map((row) => [row.id, row])), [activities])
-  const week = useMemo(
-    () => weekPlanStatus(slots, logs, weekStart, undefined, todayKey),
-    [slots, logs, weekStart, todayKey],
-  )
-  const score = useMemo(() => scheduleScore(week, todayKey), [week, todayKey])
+  const week = weekPlanStatus(slots, logs, weekStart, undefined, todayKey)
+  const score = scheduleScore(week, todayKey)
   const daySlots = slotsForDay(slots, dayKey)
   const dayLogs = logsOnDay(logs, dayKey)
   const plannedIds = new Set(daySlots.map((slot) => slot.activity_id))
@@ -127,6 +124,9 @@ export function TrainPage() {
   })
   const weekTotals = totalsByCategory(weekLogs, activities)
   const recentMisses = missedPlannedItems(slots, recentLogs, addDays(new Date(), -6), 7, todayKey)
+
+  const extraDefault = activityById.get(extraActivityId)?.default_duration_minutes
+  const extraMinutes = extraDraft ?? (extraDefault == null ? '' : String(extraDefault))
 
   const draftKey = (activityId: string) => `${dayKey}:${activityId}`
 
@@ -219,7 +219,7 @@ export function TrainPage() {
     }
     if (!(await saveSession(activity, null, extraMinutes))) return
     setExtraActivityId('')
-    setExtraMinutes('')
+    setExtraDraft(null)
   }
 
   return (
@@ -242,8 +242,13 @@ export function TrainPage() {
 
       {loading ? <p className="status">Loading…</p> : null}
       {error ? <p className="error">{error}</p> : null}
+      {loadFailed && !loading ? (
+        <button type="button" className="btn-secondary" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
+          Try again
+        </button>
+      ) : null}
 
-      {!loading && activities.length > 0 ? (
+      {ready && activities.length > 0 ? (
         <section className="card goal-stack">
           <div className="goal-head">
             <span className="goal-label">This week</span>
@@ -257,7 +262,7 @@ export function TrainPage() {
         </section>
       ) : null}
 
-      {!loading ? (
+      {ready ? (
         <section className="card week-strip" aria-label="This week">
           {week.map((item) => {
             const selected = item.dayKey === dayKey
@@ -278,7 +283,7 @@ export function TrainPage() {
         </section>
       ) : null}
 
-      {!loading && activities.length === 0 ? (
+      {ready && activities.length === 0 ? (
         <section className="card page">
           <p className="lede">Check off what you did and how long it took. Add your own activities, or copy a starter list you can edit.</p>
           <button type="button" className="btn" disabled={busyId === 'starter'} onClick={() => void onStarter()}>
@@ -290,11 +295,13 @@ export function TrainPage() {
         </section>
       ) : null}
 
-      {!loading && activities.length > 0 ? (
+      {ready && activities.length > 0 ? (
         <>
           <section className="card page">
             <div className="goal-head">
-              <span className="goal-label">Log {formatDayLabel(day)}</span>
+              <span className="goal-label">
+                {dayKey > todayKey ? 'Planned' : 'Log'} {formatDayLabel(day)}
+              </span>
             </div>
             {daySlots.length === 0 ? (
               <p className="status">Nothing planned for this day. Assign activities on the schedule.</p>
@@ -321,17 +328,19 @@ export function TrainPage() {
                                 : ' · Due today'}
                         </span>
                       </div>
-                      <label className="check-mins">
-                        <span>Min</span>
-                        <input
-                          type="number"
-                          inputMode="decimal"
-                          value={minutesFor(activity, log)}
-                          onChange={(event) =>
-                            setMinutes((current) => ({ ...current, [draftKey(activity.id)]: event.target.value }))
-                          }
-                        />
-                      </label>
+                      {outcome === 'upcoming' ? null : (
+                        <label className="check-mins">
+                          <span>Min</span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            value={minutesFor(activity, log)}
+                            onChange={(event) =>
+                              setMinutes((current) => ({ ...current, [draftKey(activity.id)]: event.target.value }))
+                            }
+                          />
+                        </label>
+                      )}
                       {done && log ? (
                         <div className="check-actions">
                           <button
@@ -351,7 +360,7 @@ export function TrainPage() {
                             Undo
                           </button>
                         </div>
-                      ) : (
+                      ) : outcome === 'upcoming' ? null : (
                         <button
                           type="button"
                           className="btn"
@@ -393,37 +402,39 @@ export function TrainPage() {
             </section>
           ) : null}
 
-          <section className="card page">
-            <span className="goal-label">Log something else</span>
-            <label className="field">
-              <span>Activity</span>
-              <select value={extraActivityId} onChange={(event) => setExtraActivityId(event.target.value)}>
-                <option value="">Choose</option>
-                {pickable.map((activity) => (
-                  <option key={activity.id} value={activity.id}>
-                    {activity.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>Minutes</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                value={extraMinutes}
-                onChange={(event) => setExtraMinutes(event.target.value)}
-              />
-            </label>
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={busyId != null}
-              onClick={() => void logExtra()}
-            >
-              Log
-            </button>
-          </section>
+          {dayKey > todayKey ? null : (
+            <section className="card page">
+              <span className="goal-label">Log something else</span>
+              <label className="field">
+                <span>Activity</span>
+                <select value={extraActivityId} onChange={(event) => setExtraActivityId(event.target.value)}>
+                  <option value="">Choose</option>
+                  {pickable.map((activity) => (
+                    <option key={activity.id} value={activity.id}>
+                      {activity.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>Minutes</span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  value={extraMinutes}
+                  onChange={(event) => setExtraDraft(event.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busyId != null}
+                onClick={() => void logExtra()}
+              >
+                Log
+              </button>
+            </section>
+          )}
 
           {recentMisses.length ? (
             <section className="card page">
@@ -483,7 +494,7 @@ export function TrainPage() {
         </>
       ) : null}
 
-      {!loading && activities.length > 0 ? (
+      {ready && activities.length > 0 ? (
         <p className="lede">
           Strength {Math.round(weekTotals.strengthMinutes)} min · Aerobic {Math.round(weekTotals.aerobicMinutes)} min
         </p>
