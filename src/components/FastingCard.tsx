@@ -9,6 +9,7 @@ import {
   fastingDayNumber,
   formatFastDuration,
   isMultiDayFast,
+  isUntracked,
   mealEndedAt,
   mealStartedAt,
   overnightFastMinutes,
@@ -21,6 +22,8 @@ type FastingCardProps = {
   viewingToday: boolean
   lastMeal: Meal | null
   previousMeal: Meal | null
+  /** First meal after the viewed day. Only loaded for days other than today. */
+  nextMeal: Meal | null
   firstMeal: Meal | null
   meals: Meal[]
   dayKey: string
@@ -57,6 +60,7 @@ export function FastingCard({
   viewingToday,
   lastMeal,
   previousMeal,
+  nextMeal,
   firstMeal,
   meals,
   dayKey,
@@ -75,17 +79,21 @@ export function FastingCard({
     () => collectRhythmMeals(meals, [previousMeal, lastMeal]),
     [meals, previousMeal, lastMeal],
   )
-  const fastStartedAt = lastMeal
-    ? mealEndedAt(lastMeal)
-    : previousMeal
-      ? mealEndedAt(previousMeal)
-      : null
+  const untracked = meals.length === 0 && isUntracked(lastMeal ?? previousMeal, nextMeal, now)
+  const fastStartedAt = untracked
+    ? null
+    : lastMeal
+      ? mealEndedAt(lastMeal)
+      : previousMeal
+        ? mealEndedAt(previousMeal)
+        : null
   const bar = (
     <DayRhythmBar
       meals={rhythmMeals}
       dayKey={dayKey}
       now={viewingToday ? now : undefined}
       linkMeals
+      untracked={untracked}
       fastStartedAt={fastStartedAt}
     />
   )
@@ -100,6 +108,23 @@ export function FastingCard({
           <p className="muted">
             The clock starts when that meal ends. Add what you last ate — even if it was yesterday —
             and we’ll count from there.
+          </p>
+          <Link className="btn linkish" to={addHref}>
+            Add last meal
+          </Link>
+          {bar}
+        </section>
+      )
+    }
+
+    if (status.kind === 'gap') {
+      return (
+        <section className="card last-ate fasting-card fasting-empty">
+          <p className="composer-kicker">Fasting</p>
+          <p className="last-ate-label">Welcome back</p>
+          <p className="muted">
+            Your last logged meal was {formatClockOnDay(mealStartedAt(status.meal), now)}, so the clock is paused.
+            Add what you last ate and we’ll count from there. The days in between won’t count as fasting.
           </p>
           <Link className="btn linkish" to={addHref}>
             Add last meal
@@ -161,6 +186,17 @@ export function FastingCard({
             ? `From ${periodLabel(previousMeal).toLowerCase()} ${formatClockOnDay(previousEnd, mealStartedAt(firstMeal))} ${until}`
             : `Until ${periodLabel(firstMeal).toLowerCase()} at ${formatTime(firstMeal.eaten_at, firstMeal.tz_name)}`}
         </p>
+        {bar}
+      </section>
+    )
+  }
+
+  if (untracked) {
+    return (
+      <section className="card last-ate fasting-card">
+        <p className="composer-kicker">Fasting</p>
+        <p className="last-ate-label">Not logged</p>
+        <p className="muted">No meals were logged around this day, so it doesn’t count as a fast.</p>
         {bar}
       </section>
     )

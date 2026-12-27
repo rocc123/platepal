@@ -52,6 +52,24 @@ export function isMultiDayFast(minutes: number): boolean {
   return Math.max(0, minutes) >= MINUTES_PER_FAST_DAY
 }
 
+/** Longer than this without a meal means meals went unlogged, not that the fast kept going. */
+export const MAX_FAST_DAYS = 5
+
+export function isLoggingGap(minutes: number): boolean {
+  return minutes > MAX_FAST_DAYS * MINUTES_PER_FAST_DAY
+}
+
+/** Whether a day without meals belongs to a logging gap. `next` is the first meal after it, if any. */
+export function isUntracked(
+  previous: Meal | null,
+  next: Meal | null,
+  now: DateTime<boolean> = DateTime.local(),
+): boolean {
+  if (!previous) return true
+  const end = next ? mealStartedAt(next) : now
+  return isLoggingGap(end.diff(mealEndedAt(previous), 'minutes').minutes)
+}
+
 /** 1-based day of the fast: first 24h is day 1, then day 2, and so on. */
 export function fastingDayNumber(elapsedMinutes: number): number {
   return Math.floor(Math.max(0, elapsedMinutes) / MINUTES_PER_FAST_DAY) + 1
@@ -68,6 +86,7 @@ export function splitFastSeconds(totalSeconds: number): { hours: number; minutes
 
 export type FastingStatus =
   | { kind: 'none' }
+  | { kind: 'gap'; meal: Meal }
   | { kind: 'eating'; meal: Meal; remainingMinutes: number }
   | { kind: 'fasting'; meal: Meal; elapsedMinutes: number }
 
@@ -81,11 +100,9 @@ export function currentFasting(lastMeal: Meal | null, now: DateTime<boolean> = D
       remainingMinutes: Math.max(0, Math.round(end.diff(now, 'minutes').minutes)),
     }
   }
-  return {
-    kind: 'fasting',
-    meal: lastMeal,
-    elapsedMinutes: Math.max(0, Math.round(now.diff(end, 'minutes').minutes)),
-  }
+  const elapsedMinutes = Math.max(0, Math.round(now.diff(end, 'minutes').minutes))
+  if (isLoggingGap(elapsedMinutes)) return { kind: 'gap', meal: lastMeal }
+  return { kind: 'fasting', meal: lastMeal, elapsedMinutes }
 }
 
 export type OvernightFast = {
@@ -94,6 +111,7 @@ export type OvernightFast = {
   minutes: number
 }
 
+/** Null when there is no fast to measure, including after a logging gap. */
 export function overnightFast(
   previous: Meal | null,
   firstOfDay: Meal | null,
@@ -103,11 +121,9 @@ export function overnightFast(
   const start = mealEndedAt(previous)
   const end = firstOfDay ? mealStartedAt(firstOfDay) : now
   if (!end) return null
-  return {
-    start,
-    end,
-    minutes: Math.max(0, Math.round(end.diff(start, 'minutes').minutes)),
-  }
+  const minutes = Math.max(0, Math.round(end.diff(start, 'minutes').minutes))
+  if (isLoggingGap(minutes)) return null
+  return { start, end, minutes }
 }
 
 export function overnightFastMinutes(

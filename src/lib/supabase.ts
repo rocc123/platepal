@@ -479,6 +479,26 @@ export async function fetchLatestMealBefore(userId: string, beforeIso: string): 
   return data ? normalizeMeal(data as Record<string, unknown>) : null
 }
 
+export async function fetchFirstMealFrom(userId: string, fromIso: string): Promise<Meal | null> {
+  if (usingLocalData) {
+    return (
+      readDb()
+        .meals.filter((m) => m.user_id === userId && m.eaten_at >= fromIso)
+        .sort((a, b) => a.eaten_at.localeCompare(b.eaten_at))[0] ?? null
+    )
+  }
+  const { data, error } = await getSupabase()
+    .from('meals')
+    .select('*')
+    .eq('user_id', userId)
+    .gte('eaten_at', fromIso)
+    .order('eaten_at', { ascending: true })
+    .limit(1)
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+  return data ? normalizeMeal(data as Record<string, unknown>) : null
+}
+
 export async function fetchMealsForDay(userId: string, day: Date): Promise<Meal[]> {
   const meals = await fetchMealsForRange(userId, startOfLocalDay(day), startOfNextLocalDay(day))
   return [...meals].sort((a, b) => b.eaten_at.localeCompare(a.eaten_at))
