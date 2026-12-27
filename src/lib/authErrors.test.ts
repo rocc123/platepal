@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
+  authErrorFromUrl,
   authRedirectTo,
   emailOtpRequestOptions,
   friendlyAuthError,
@@ -91,5 +92,16 @@ describe('isFreshOtpSend', () => {
   it('is false when login was restored with no send time', () => {
     assert.equal(isFreshOtpSend(null, now), false)
     assert.equal(isFreshOtpSend(undefined, now), false)
+  })
+})
+
+describe('authErrorFromUrl', () => {
+  it('never shows text taken from the link', () => {
+    const shown = authErrorFromUrl('Your account is locked. Call 555-0100')
+    assert.equal(shown, 'That sign-in link did not work. Request a code and enter it here.')
+  })
+
+  it('keeps our own wording for errors we know', () => {
+    assert.equal(authErrorFromUrl('Signups not allowed for otp'), 'This email is not set up for Plate Pal yet.')
   })
 })

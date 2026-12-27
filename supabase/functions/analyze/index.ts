@@ -1,4 +1,4 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.115.0'
 
 const SYSTEM_PROMPT = `You estimate nutrition from a meal photo and/or a short user note for personal protein and fiber tracking.
 
@@ -43,11 +43,13 @@ const cors = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-type AnalyzeRequest = {
-  note?: string
-  imageBase64?: string
-  mimeType?: string
-}
+// The app sends a 768px JPEG, about 200 KB. These leave plenty of room.
+const MAX_IMAGE_CHARS = 2_000_000
+const MAX_NOTE_CHARS = 2_000
+const MAX_BODY_CHARS = MAX_IMAGE_CHARS + 20_000
+
+/** Its message is safe to show. Any other error is logged and answered with a general one. */
+class UserFacingError extends Error {}
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -146,7 +148,7 @@ function friendlyAnalyzeError(message: string, status?: number) {
   if (isCapacityError(message, status)) {
     return 'Gemini is busy right now. Try Analyze again in a moment, or enter the numbers yourself.'
   }
-  return message
+  return 'Analyze could not read that meal. Try again, or enter the numbers yourself.'
 }
 
 function geminiErrorMessage(payload: unknown, status: number) {
@@ -249,7 +251,7 @@ async function generateNutrition(geminiKey: string, parts: Array<Record<string, 
     }
   }
 
-  throw new Error(friendlyAnalyzeError(lastError, lastStatus))
+  throw new UserFacingError(friendlyAnalyzeError(lastError, lastStatus))
 }
 
 Deno.serve(async (req) => {
@@ -261,7 +263,8 @@ Deno.serve(async (req) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Analyze failed'
     console.error('analyze failed:', message)
-    return json({ error: message }, 500)
+    const shown = error instanceof UserFacingError ? message : 'Analyze failed. Try again in a moment.'
+    return json({ error: shown }, 500)
   }
 })
 
@@ -292,19 +295,37 @@ async function handleAnalyze(req: Request) {
     }
   }
 
-  let body: AnalyzeRequest
+  const tooLarge = () => json({ error: 'That photo or note is too large.' }, 413)
+  if (Number(req.headers.get('Content-Length') ?? 0) > MAX_BODY_CHARS) return tooLarge()
+  const raw = await req.text()
+  if (raw.length > MAX_BODY_CHARS) return tooLarge()
+
+  let body: Record<string, unknown>
   try {
-    body = await req.json()
+    const value: unknown = JSON.parse(raw)
+    if (!value || typeof value !== 'object') throw new Error('not an object')
+    body = value as Record<string, unknown>
   } catch {
     return json({ error: 'Invalid JSON' }, 400)
   }
 
-  const note = body.note?.trim()
-  const imageBase64 = body.imageBase64?.trim()
+  const note = typeof body.note === 'string' ? body.note.trim() : ''
+  const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : ''
+  if (note.length > MAX_NOTE_CHARS || imageBase64.length > MAX_IMAGE_CHARS) return tooLarge()
   if (!note && !imageBase64) return json({ error: 'Add a photo or a short note first.' }, 400)
 
   const geminiKey = Deno.env.get('GEMINI_API_KEY')
   if (!geminiKey) return json({ error: 'GEMINI_API_KEY is not set' }, 500)
+
+  // Fails closed: without a working limit, no paid call is made.
+  const { data: allowed, error: quotaError } = await supabase.rpc('take_analyze_quota')
+  if (quotaError) {
+    console.error('analyze quota check failed:', quotaError.message)
+    return json({ error: 'Analyze is unavailable right now. Enter the numbers yourself.' }, 503)
+  }
+  if (allowed !== true) {
+    return json({ error: 'Analyze has reached its limit for today. Enter the numbers yourself.' }, 429)
+  }
 
   const parts: Array<Record<string, unknown>> = [
     { text: analyzeUserText(note, Boolean(imageBase64)) },

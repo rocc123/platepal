@@ -1,5 +1,5 @@
 import { createClient, type EmailOtpType, type SupabaseClient } from '@supabase/supabase-js'
-import { emailOtpRequestOptions, friendlyAuthError, shouldResendSignupConfirmation } from './authErrors'
+import { authErrorFromUrl, emailOtpRequestOptions, friendlyAuthError, shouldResendSignupConfirmation } from './authErrors'
 import { fromUtc, startOfLocalDay, startOfNextLocalDay, zoneStamp } from './dates'
 import { resolveSupabaseBrowserEnv } from './env'
 import { parseDurationMinutes } from './fasting'
@@ -328,7 +328,7 @@ export async function completeEmailAuthFromUrl(): Promise<{ error?: string; user
   if (hadCallback) clearAuthParamsFromUrl()
 
   if (errorDescription) {
-    return { error: friendlyAuthError(decodeURIComponent(errorDescription.replace(/\+/g, ' '))), user: null }
+    return { error: authErrorFromUrl(errorDescription), user: null }
   }
   if (error) return { error: friendlyAuthError(error.message), user: null }
   if (data.session?.user) {
