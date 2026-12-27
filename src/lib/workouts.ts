@@ -60,6 +60,8 @@ export function isSlotDone(slot: WeeklyPlanSlot, dayLogs: ActivityLog[]): boolea
   return dayLogs.some((log) => log.activity_id === slot.activity_id)
 }
 
+export type SlotOutcome = 'done' | 'missed' | 'due' | 'upcoming'
+
 export type DayPlanStatus = {
   date: Date
   dayKey: string
@@ -67,6 +69,21 @@ export type DayPlanStatus = {
   weekdayLabel: string
   slots: WeeklyPlanSlot[]
   doneCount: number
+  missedCount: number
+}
+
+export function slotOutcome(done: boolean, dayKey: string, todayKey: string): SlotOutcome {
+  if (done) return 'done'
+  if (dayKey < todayKey) return 'missed'
+  if (dayKey > todayKey) return 'upcoming'
+  return 'due'
+}
+
+export function accountabilityStartKey(activities: Activity[], zone = appZone()): string | null {
+  if (!activities.length) return null
+  return activities
+    .map((activity) => workoutDayKey(activity.created_at, zone))
+    .sort()[0] ?? null
 }
 
 export function weekPlanStatus(
@@ -74,21 +91,79 @@ export function weekPlanStatus(
   logs: ActivityLog[],
   weekStart: Date,
   zone = appZone(),
+  todayKey = localDayKey(new Date(), zone),
+  startKey: string | null = null,
 ): DayPlanStatus[] {
   return trainingWeekDays(weekStart, zone).map((date) => {
     const dayKey = localDayKey(date, zone)
     const weekday = weekdayIndex(date, zone)
     const daySlots = slotsForWeekday(slots, weekday)
     const dayLogs = logsOnDay(logs, dayKey)
+    const doneCount = daySlots.filter((slot) => isSlotDone(slot, dayLogs)).length
     return {
       date,
       dayKey,
       weekday,
       weekdayLabel: WEEKDAY_LABELS[weekday],
       slots: daySlots,
-      doneCount: daySlots.filter((slot) => isSlotDone(slot, dayLogs)).length,
+      doneCount,
+      missedCount:
+        dayKey < todayKey && (startKey == null || dayKey >= startKey) ? daySlots.length - doneCount : 0,
     }
   })
+}
+
+export type ScheduleScore = {
+  planned: number
+  done: number
+  missed: number
+  remaining: number
+}
+
+export function scheduleScore(days: DayPlanStatus[], todayKey: string): ScheduleScore {
+  return days.reduce<ScheduleScore>(
+    (score, day) => {
+      score.planned += day.slots.length
+      score.done += day.doneCount
+      score.missed += day.missedCount
+      if (day.dayKey >= todayKey) score.remaining += day.slots.length - day.doneCount
+      return score
+    },
+    { planned: 0, done: 0, missed: 0, remaining: 0 },
+  )
+}
+
+export type MissedItem = {
+  dayKey: string
+  date: Date
+  activityId: string
+}
+
+export function missedPlannedItems(
+  slots: WeeklyPlanSlot[],
+  logs: ActivityLog[],
+  start: Date,
+  days: number,
+  todayKey: string,
+  zone = appZone(),
+  startKey: string | null = null,
+): MissedItem[] {
+  const startDay = DateTime.fromJSDate(start).setZone(zone).startOf('day')
+  const missed: MissedItem[] = []
+  for (let index = 0; index < days; index += 1) {
+    const date = startDay.plus({ days: index })
+    const dayKey = date.toFormat('yyyy-LL-dd')
+    if (dayKey >= todayKey) continue
+    if (startKey && dayKey < startKey) continue
+    const daySlots = slotsForWeekday(slots, date.weekday % 7)
+    const dayLogs = logsOnDay(logs, dayKey)
+    for (const slot of daySlots) {
+      if (!isSlotDone(slot, dayLogs)) {
+        missed.push({ dayKey, date: date.toJSDate(), activityId: slot.activity_id })
+      }
+    }
+  }
+  return missed
 }
 
 export type CategoryTotals = {

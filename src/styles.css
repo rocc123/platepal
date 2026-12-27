@@ -1513,6 +1513,24 @@ textarea {
   background: var(--protein-soft);
 }
 
+.week-day.missed:not(.on) {
+  background: #f8e4e5;
+}
+
+.week-day.missed:not(.on) strong {
+  color: var(--danger);
+}
+
+.check-row.missed strong,
+.missed-label {
+  color: var(--danger);
+}
+
+.missed-label {
+  display: block;
+  font-size: 0.86rem;
+}
+
 .plan-row {
   display: grid;
   grid-template-columns: 1fr auto;

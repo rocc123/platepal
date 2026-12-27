@@ -26,7 +26,10 @@ import {
   logForActivity,
   logsOnDay,
   parseDurationMinutes,
+  accountabilityStartKey,
   categoryLabel,
+  scheduleScore,
+  slotOutcome,
   slotsForWeekday,
   startOfTrainingWeek,
   totalsByCategory,
@@ -52,6 +55,7 @@ export function TrainPage() {
   const weekStart = startOfTrainingWeek(day)
   const weekStartKey = localDayKey(weekStart)
   const dayKey = localDayKey(day)
+  const todayKey = localDayKey(new Date())
 
   function goTo(next: Date) {
     setDay(next)
@@ -96,7 +100,12 @@ export function TrainPage() {
   }, [user.id, weekStartKey])
 
   const activityById = useMemo(() => new Map(activities.map((row) => [row.id, row])), [activities])
-  const week = useMemo(() => weekPlanStatus(slots, logs, weekStart), [slots, logs, weekStart])
+  const startKey = useMemo(() => accountabilityStartKey(activities), [activities])
+  const week = useMemo(
+    () => weekPlanStatus(slots, logs, weekStart, undefined, todayKey, startKey),
+    [slots, logs, weekStart, todayKey, startKey],
+  )
+  const score = useMemo(() => scheduleScore(week, todayKey), [week, todayKey])
   const daySlots = slotsForWeekday(slots, weekdayIndex(day))
   const dayLogs = logsOnDay(logs, dayKey)
   const plannedIds = new Set(daySlots.map((slot) => slot.activity_id))
@@ -196,11 +205,12 @@ export function TrainPage() {
           {week.map((item) => {
             const selected = item.dayKey === dayKey
             const complete = item.slots.length > 0 && item.doneCount === item.slots.length
+            const missed = item.missedCount > 0
             return (
               <button
                 key={item.dayKey}
                 type="button"
-                className={`week-day${selected ? ' on' : ''}${complete ? ' done' : ''}`}
+                className={`week-day${selected ? ' on' : ''}${complete ? ' done' : ''}${missed ? ' missed' : ''}`}
                 onClick={() => goTo(item.date)}
               >
                 <span>{item.weekdayLabel}</span>
@@ -227,13 +237,13 @@ export function TrainPage() {
         <>
           <section className="card page">
             <div className="goal-head">
-              <span className="goal-label">Checklist</span>
+              <span className="goal-label">Schedule</span>
               <Link className="text-back" to="/train/plan">
-                Edit week
+                Edit schedule
               </Link>
             </div>
             {daySlots.length === 0 ? (
-              <p className="status">Nothing planned for this day. Assign activities on the week screen.</p>
+              <p className="status">Nothing planned for this day. Assign activities on the schedule.</p>
             ) : (
               <div className="check-list">
                 {daySlots.map((slot) => {
@@ -241,13 +251,21 @@ export function TrainPage() {
                   if (!activity) return null
                   const log = logForActivity(dayLogs, activity.id)
                   const done = isSlotDone(slot, dayLogs)
+                  const outcome =
+                    startKey && dayKey < startKey && !done ? 'upcoming' : slotOutcome(done, dayKey, todayKey)
                   return (
-                    <article className={`check-row${done ? ' done' : ''}`} key={slot.id}>
+                    <article className={`check-row${done ? ' done' : ''}${outcome === 'missed' ? ' missed' : ''}`} key={slot.id}>
                       <div>
                         <strong>{activity.name}</strong>
-                        <span className="muted">
+                        <span className={outcome === 'missed' ? 'missed-label' : 'muted'}>
                           {categoryLabel(activity.category)}
-                          {done ? ` · Done · ${log?.duration_minutes} min` : ' · Not yet'}
+                          {done
+                            ? ` · Done · ${log?.duration_minutes} min`
+                            : outcome === 'missed'
+                              ? ' · Missed'
+                              : outcome === 'upcoming'
+                                ? ' · Upcoming'
+                                : ' · Due today'}
                         </span>
                       </div>
                       <label className="check-mins">
@@ -360,6 +378,9 @@ export function TrainPage() {
             </Link>
           </div>
           <p className="lede">
+            {score.done} done · {score.missed} missed · {score.remaining} still open
+          </p>
+          <p className="lede">
             Strength {Math.round(weekTotals.strengthMinutes)} min · Aerobic {Math.round(weekTotals.aerobicMinutes)} min
           </p>
         </section>
@@ -367,7 +388,7 @@ export function TrainPage() {
 
       <div className="train-links">
         <Link to="/train/activities">Activities</Link>
-        <Link to="/train/plan">Week plan</Link>
+        <Link to="/train/plan">Schedule</Link>
         <Link to="/train/reports">Reports</Link>
       </div>
     </div>

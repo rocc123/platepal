@@ -80,12 +80,12 @@ export function WeeklyPlanPage() {
   return (
     <div className="page">
       <div className="top">
-        <h1>Week plan</h1>
+        <h1>Schedule</h1>
         <Link className="text-back" to="/train">
           Train
         </Link>
       </div>
-      <p className="lede">Assign any activity to any day. Change this whenever the routine changes.</p>
+      <p className="lede">Set what you owe each day. A planned item that is still open after the day ends counts as missed.</p>
       {loading ? <p className="status">Loading…</p> : null}
       {error ? <p className="error">{error}</p> : null}
       {activities.length === 0 && !loading ? (
@@ -135,9 +135,9 @@ export function WeeklyPlanPage() {
           </section>
         )
       })}
-      {saved ? <p className="status">Week plan saved.</p> : null}
+      {saved ? <p className="status">Schedule saved.</p> : null}
       <button type="button" className="btn" disabled={saving || loading} onClick={() => void onSave()}>
-        {saving ? 'Saving…' : 'Save week plan'}
+        {saving ? 'Saving…' : 'Save schedule'}
       </button>
     </div>
   )

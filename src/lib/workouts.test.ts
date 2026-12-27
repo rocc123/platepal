@@ -4,6 +4,9 @@ import { DateTime } from 'luxon'
 import {
   isSlotDone,
   parseDurationMinutes,
+  missedPlannedItems,
+  scheduleScore,
+  slotOutcome,
   startOfTrainingWeek,
   totalsByCategory,
   weekdayIndex,
@@ -59,11 +62,46 @@ describe('weekPlanStatus', () => {
         created_at: utcIso('2026-12-20T09:40'),
       },
     ]
-    const week = weekPlanStatus(slots, logs, weekStart, zone)
+    const week = weekPlanStatus(slots, logs, weekStart, zone, '2026-12-21')
     assert.equal(week[0]?.doneCount, 1)
     assert.equal(week[0]?.slots.length, 2)
+    assert.equal(week[0]?.missedCount, 1)
     assert.equal(isSlotDone(slots[0]!, logs), true)
     assert.equal(isSlotDone(slots[1]!, logs), false)
+    assert.deepEqual(scheduleScore(week, '2026-12-21'), {
+      planned: 2,
+      done: 1,
+      missed: 1,
+      remaining: 0,
+    })
+  })
+})
+
+describe('slotOutcome', () => {
+  it('marks an unfinished past plan as missed', () => {
+    assert.equal(slotOutcome(false, '2026-12-20', '2026-12-21'), 'missed')
+    assert.equal(slotOutcome(false, '2026-12-21', '2026-12-21'), 'due')
+    assert.equal(slotOutcome(true, '2026-12-20', '2026-12-21'), 'done')
+  })
+})
+
+describe('missedPlannedItems', () => {
+  it('lists planned activities that were not logged before today', () => {
+    const slots: WeeklyPlanSlot[] = [
+      { id: 'p1', user_id: 'u1', weekday: 0, activity_id: 'walk', sort_order: 0 },
+    ]
+    const missed = missedPlannedItems(
+      slots,
+      [],
+      DateTime.fromISO('2026-12-20', { zone }).toJSDate(),
+      2,
+      '2026-12-21',
+      zone,
+      '2026-12-20',
+    )
+    assert.equal(missed.length, 1)
+    assert.equal(missed[0]?.activityId, 'walk')
+    assert.equal(missed[0]?.dayKey, '2026-12-20')
   })
 })
 

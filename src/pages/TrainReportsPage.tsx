@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useUser } from '../components/AuthGate'
-import { addDays, startOfLocalDay, startOfNextLocalDay, weekdayShort } from '../lib/dates'
-import { fetchActivities, fetchLogsForRange } from '../lib/workoutStore'
-import { dailyCategoryMinutes, totalsByCategory } from '../lib/workouts'
-import type { Activity, ActivityLog } from '../lib/types'
+import { addDays, localDayKey, startOfLocalDay, startOfNextLocalDay, weekdayShort } from '../lib/dates'
+import { fetchActivities, fetchLogsForRange, fetchWeeklyPlan } from '../lib/workoutStore'
+import { accountabilityStartKey, dailyCategoryMinutes, missedPlannedItems, totalsByCategory } from '../lib/workouts'
+import type { Activity, ActivityLog, WeeklyPlanSlot } from '../lib/types'
 
 type RangeDays = 7 | 14 | 30
 
@@ -51,6 +51,7 @@ export function TrainReportsPage() {
   const [range, setRange] = useState<RangeDays>(7)
   const [activities, setActivities] = useState<Activity[]>([])
   const [logs, setLogs] = useState<ActivityLog[]>([])
+  const [slots, setSlots] = useState<WeeklyPlanSlot[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -59,11 +60,12 @@ export function TrainReportsPage() {
     const start = startOfLocalDay(addDays(new Date(), -(range - 1)))
     const end = startOfNextLocalDay(new Date())
     setLoading(true)
-    Promise.all([fetchActivities(user.id), fetchLogsForRange(user.id, start, end)])
-      .then(([nextActivities, nextLogs]) => {
+    Promise.all([fetchActivities(user.id), fetchLogsForRange(user.id, start, end), fetchWeeklyPlan(user.id)])
+      .then(([nextActivities, nextLogs, nextSlots]) => {
         if (!active) return
         setActivities(nextActivities)
         setLogs(nextLogs)
+        setSlots(nextSlots)
         setError(null)
       })
       .catch((err: unknown) => {
@@ -86,6 +88,12 @@ export function TrainReportsPage() {
   )
   const strengthDays = points.filter((point) => point.strengthMinutes > 0).length
   const aerobicDays = points.filter((point) => point.aerobicMinutes > 0).length
+  const todayKey = localDayKey(new Date())
+  const missed = useMemo(
+    () => missedPlannedItems(slots, logs, start, range, todayKey, undefined, accountabilityStartKey(activities)),
+    [slots, logs, start, range, todayKey, activities],
+  )
+  const activityById = useMemo(() => new Map(activities.map((activity) => [activity.id, activity])), [activities])
 
   return (
     <div className="page">
@@ -117,7 +125,24 @@ export function TrainReportsPage() {
             Strength {Math.round(totals.strengthMinutes)} min across {totals.strengthSessions} sessions
             {' · '}
             Aerobic {Math.round(totals.aerobicMinutes)} min across {totals.aerobicSessions} sessions
+            {' · '}
+            {missed.length} missed
           </p>
+          {missed.length ? (
+            <section className="card page">
+              <span className="goal-label">Missed</span>
+              {missed.map((item) => (
+                <div className="plan-row" key={`${item.dayKey}-${item.activityId}`}>
+                  <div>
+                    <strong>{activityById.get(item.activityId)?.name ?? 'Activity'}</strong>
+                    <span className="muted">{weekdayShort(item.date)} · {item.dayKey}</span>
+                  </div>
+                </div>
+              ))}
+            </section>
+          ) : (
+            <p className="status">No missed planned workouts in this stretch.</p>
+          )}
           <section className="card goal-stack">
             <div className="other-macros other-macros-two">
               <span>
