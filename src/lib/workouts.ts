@@ -1,20 +1,17 @@
 import { DateTime } from 'luxon'
 import { appZone, fromUtc, localDayKey } from './dates.ts'
-import type {
-  Exercise,
-  LastPerformance,
-  WeeklyPlanSlot,
-  WorkoutKind,
-  WorkoutSession,
-  WorkoutSessionExercise,
-  WorkoutSet,
-  WorkoutTemplate,
-  WorkoutTemplateExercise,
-} from './types.ts'
+import type { Activity, ActivityCategory, ActivityLog, WeeklyPlanSlot } from './types.ts'
 
 export const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
-export const DEFAULT_STRENGTH_SETS = 3
-export const PROGRESS_STEP_LB = 5
+export const ACTIVITY_CATEGORIES: ActivityCategory[] = ['strength', 'aerobic']
+
+export function categoryLabel(category: ActivityCategory): string {
+  return category === 'strength' ? 'Strength' : 'Aerobic'
+}
+
+export function isActivityCategory(value: unknown): value is ActivityCategory {
+  return value === 'strength' || value === 'aerobic'
+}
 
 export function workoutDayKey(iso: string, zone?: string | null): string {
   return fromUtc(iso, zone).toFormat('yyyy-LL-dd')
@@ -35,76 +32,17 @@ export function trainingWeekDays(weekStart: Date, zone = appZone()): Date[] {
   return Array.from({ length: 7 }, (_, index) => start.plus({ days: index }).toJSDate())
 }
 
-export function parseOptionalNumber(value: string): number | null {
+export function parseDurationMinutes(value: string): number | null {
   const trimmed = value.trim()
   if (!trimmed) return null
   const n = Number(trimmed)
-  return Number.isFinite(n) ? n : null
+  if (!Number.isFinite(n) || n <= 0) return null
+  return Math.round(n * 10) / 10
 }
 
-export function parseOptionalInt(value: string): number | null {
-  const n = parseOptionalNumber(value)
-  if (n == null) return null
-  return Math.round(n)
-}
-
-export function clampRpe(value: number | null): number | null {
-  if (value == null || !Number.isFinite(value)) return null
-  return Math.min(10, Math.max(1, Math.round(value)))
-}
-
-export function clampSetCount(value: number | null | undefined): number {
-  if (value == null || !Number.isFinite(value)) return DEFAULT_STRENGTH_SETS
-  return Math.min(12, Math.max(1, Math.round(value)))
-}
-
-export function emptySets(count: number): WorkoutSet[] {
-  return Array.from({ length: clampSetCount(count) }, (_, index) => ({
-    set_index: index + 1,
-    reps: null,
-    tut_seconds: null,
-    notes: null,
-  }))
-}
-
-export function readyToProgress(
-  sets: Array<Pick<WorkoutSet, 'reps'>>,
-  targetRepMax: number | null,
-  setCount = sets.length,
-): boolean {
-  if (targetRepMax == null || targetRepMax <= 0) return false
-  const needed = clampSetCount(setCount)
-  if (sets.length < needed) return false
-  return sets.slice(0, needed).every((set) => set.reps != null && set.reps >= targetRepMax)
-}
-
-export function trimNumber(value: number): string {
-  return Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10)
-}
-
-export function formatLastPerformance(last: LastPerformance | null): string | null {
-  if (!last) return null
-  const reps = last.sets
-    .slice()
-    .sort((a, b) => a.set_index - b.set_index)
-    .map((set) => (set.reps == null ? '–' : String(set.reps)))
-  const hasReps = last.sets.some((set) => set.reps != null)
-  if (last.weight_lb == null && !hasReps) return null
-  const weight = last.weight_lb == null ? null : `${trimNumber(last.weight_lb)} lb`
-  if (weight && hasReps) return `${weight} · ${reps.join(' / ')}`
-  if (weight) return weight
-  return reps.join(' / ')
-}
-
-export function kindLabel(kind: WorkoutKind): string {
-  if (kind === 'strength') return 'Strength'
-  if (kind === 'circuit') return 'Circuit'
-  return 'Cardio'
-}
-
-export function sessionsOnDay(sessions: WorkoutSession[], dayKey: string): WorkoutSession[] {
-  return sessions
-    .filter((session) => workoutDayKey(session.performed_at, session.tz_name) === dayKey)
+export function logsOnDay(logs: ActivityLog[], dayKey: string): ActivityLog[] {
+  return logs
+    .filter((log) => workoutDayKey(log.performed_at, log.tz_name) === dayKey)
     .sort((a, b) => a.performed_at.localeCompare(b.performed_at))
 }
 
@@ -114,8 +52,12 @@ export function slotsForWeekday(slots: WeeklyPlanSlot[], weekday: number): Weekl
     .sort((a, b) => a.sort_order - b.sort_order)
 }
 
-export function isSlotDone(slot: WeeklyPlanSlot, daySessions: WorkoutSession[]): boolean {
-  return daySessions.some((session) => session.template_id === slot.template_id)
+export function logForActivity(logs: ActivityLog[], activityId: string): ActivityLog | null {
+  return logs.find((log) => log.activity_id === activityId) ?? null
+}
+
+export function isSlotDone(slot: WeeklyPlanSlot, dayLogs: ActivityLog[]): boolean {
+  return dayLogs.some((log) => log.activity_id === slot.activity_id)
 }
 
 export type DayPlanStatus = {
@@ -129,7 +71,7 @@ export type DayPlanStatus = {
 
 export function weekPlanStatus(
   slots: WeeklyPlanSlot[],
-  sessions: WorkoutSession[],
+  logs: ActivityLog[],
   weekStart: Date,
   zone = appZone(),
 ): DayPlanStatus[] {
@@ -137,78 +79,70 @@ export function weekPlanStatus(
     const dayKey = localDayKey(date, zone)
     const weekday = weekdayIndex(date, zone)
     const daySlots = slotsForWeekday(slots, weekday)
-    const daySessions = sessionsOnDay(sessions, dayKey)
+    const dayLogs = logsOnDay(logs, dayKey)
     return {
       date,
       dayKey,
       weekday,
       weekdayLabel: WEEKDAY_LABELS[weekday],
       slots: daySlots,
-      doneCount: daySlots.filter((slot) => isSlotDone(slot, daySessions)).length,
+      doneCount: daySlots.filter((slot) => isSlotDone(slot, dayLogs)).length,
     }
   })
 }
 
-export function sessionDraftFromTemplate(
-  template: WorkoutTemplate,
-  catalog: Exercise[],
-  lastByExercise: Map<string, LastPerformance>,
-  setups: Map<string, string>,
-): WorkoutSessionExercise[] {
-  const byId = new Map(catalog.map((exercise) => [exercise.id, exercise]))
-  return template.exercises
-    .slice()
-    .sort((a, b) => a.sort_order - b.sort_order)
-    .map((row, index) => {
-      const exercise = byId.get(row.exercise_id)
-      const last = lastByExercise.get(row.exercise_id)
-      const setup = setups.get(row.exercise_id) ?? last?.machine_setting ?? null
-      const setCount = template.kind === 'circuit' ? 1 : row.set_count
-      return {
-        exercise_id: row.exercise_id,
-        name: exercise?.name ?? 'Exercise',
-        machine_setting: exercise?.track_machine_setting ? setup : null,
-        weight_lb: exercise?.track_weight ? (last?.weight_lb ?? null) : null,
-        target_rep_min: row.target_rep_min,
-        target_rep_max: row.target_rep_max,
-        notes: row.notes,
-        sort_order: index,
-        sets: emptySets(setCount),
+export type CategoryTotals = {
+  strengthMinutes: number
+  aerobicMinutes: number
+  strengthSessions: number
+  aerobicSessions: number
+}
+
+export function totalsByCategory(logs: ActivityLog[], activities: Activity[]): CategoryTotals {
+  const categoryById = new Map(activities.map((activity) => [activity.id, activity.category]))
+  return logs.reduce<CategoryTotals>(
+    (totals, log) => {
+      const category = categoryById.get(log.activity_id)
+      if (category === 'strength') {
+        totals.strengthMinutes += log.duration_minutes
+        totals.strengthSessions += 1
+      } else if (category === 'aerobic') {
+        totals.aerobicMinutes += log.duration_minutes
+        totals.aerobicSessions += 1
       }
-    })
+      return totals
+    },
+    { strengthMinutes: 0, aerobicMinutes: 0, strengthSessions: 0, aerobicSessions: 0 },
+  )
 }
 
-export function templateExerciseLabel(
-  row: WorkoutTemplateExercise,
-  catalog: Exercise[],
-): string {
-  return catalog.find((exercise) => exercise.id === row.exercise_id)?.name ?? 'Exercise'
+export type DayCategoryPoint = {
+  dayKey: string
+  date: Date
+  strengthMinutes: number
+  aerobicMinutes: number
 }
 
-export type HistoryPoint = {
-  sessionId: string
-  performedAt: string
-  tzName: string
-  weightLb: number | null
-  reps: Array<number | null>
-  machineSetting: string | null
-}
-
-export function historyFromRows(
-  rows: Array<{ session: WorkoutSession; exercise: WorkoutSessionExercise }>,
-): HistoryPoint[] {
-  return rows
-    .slice()
-    .sort((a, b) => a.session.performed_at.localeCompare(b.session.performed_at))
-    .map((row) => ({
-      sessionId: row.session.id,
-      performedAt: row.session.performed_at,
-      tzName: row.session.tz_name,
-      weightLb: row.exercise.weight_lb,
-      reps: row.exercise.sets
-        .slice()
-        .sort((a, b) => a.set_index - b.set_index)
-        .map((set) => set.reps),
-      machineSetting: row.exercise.machine_setting,
-    }))
+export function dailyCategoryMinutes(
+  logs: ActivityLog[],
+  activities: Activity[],
+  start: Date,
+  days: number,
+  zone = appZone(),
+): DayCategoryPoint[] {
+  const categoryById = new Map(activities.map((activity) => [activity.id, activity.category]))
+  const startDay = DateTime.fromJSDate(start).setZone(zone).startOf('day')
+  return Array.from({ length: days }, (_, index) => {
+    const date = startDay.plus({ days: index })
+    const dayKey = date.toFormat('yyyy-LL-dd')
+    const dayLogs = logsOnDay(logs, dayKey)
+    let strengthMinutes = 0
+    let aerobicMinutes = 0
+    for (const log of dayLogs) {
+      const category = categoryById.get(log.activity_id)
+      if (category === 'strength') strengthMinutes += log.duration_minutes
+      else if (category === 'aerobic') aerobicMinutes += log.duration_minutes
+    }
+    return { dayKey, date: date.toJSDate(), strengthMinutes, aerobicMinutes }
+  })
 }

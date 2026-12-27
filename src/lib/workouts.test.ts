@@ -2,16 +2,14 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { DateTime } from 'luxon'
 import {
-  emptySets,
-  formatLastPerformance,
   isSlotDone,
-  readyToProgress,
-  sessionDraftFromTemplate,
+  parseDurationMinutes,
   startOfTrainingWeek,
+  totalsByCategory,
   weekdayIndex,
   weekPlanStatus,
 } from './workouts.ts'
-import type { Exercise, LastPerformance, WeeklyPlanSlot, WorkoutSession, WorkoutTemplate } from './types.ts'
+import type { Activity, ActivityLog, WeeklyPlanSlot } from './types.ts'
 
 const zone = 'America/Chicago'
 
@@ -30,127 +28,94 @@ describe('training week', () => {
   })
 })
 
-describe('readyToProgress', () => {
-  it('flags when every working set hits the top of the range', () => {
-    assert.equal(
-      readyToProgress(
-        [
-          { reps: 12 },
-          { reps: 12 },
-          { reps: 12 },
-        ],
-        12,
-        3,
-      ),
-      true,
-    )
+describe('parseDurationMinutes', () => {
+  it('accepts a positive duration', () => {
+    assert.equal(parseDurationMinutes('40'), 40)
   })
 
-  it('does not flag a short set', () => {
-    assert.equal(readyToProgress([{ reps: 12 }, { reps: 11 }, { reps: 12 }], 12, 3), false)
-  })
-})
-
-describe('formatLastPerformance', () => {
-  it('shows last weight and reps', () => {
-    const last: LastPerformance = {
-      session_id: 's1',
-      performed_at: utcIso('2026-12-20T10:00'),
-      weight_lb: 180,
-      machine_setting: 'Seat 4',
-      sets: [
-        { set_index: 1, reps: 12, tut_seconds: 40, notes: null },
-        { set_index: 2, reps: 11, tut_seconds: null, notes: null },
-        { set_index: 3, reps: 10, tut_seconds: null, notes: null },
-      ],
-    }
-    assert.equal(formatLastPerformance(last), '180 lb · 12 / 11 / 10')
+  it('rejects empty or zero', () => {
+    assert.equal(parseDurationMinutes(''), null)
+    assert.equal(parseDurationMinutes('0'), null)
   })
 })
 
 describe('weekPlanStatus', () => {
-  it('marks a planned template done when that template was logged', () => {
+  it('marks a planned activity done when that activity was logged', () => {
     const weekStart = DateTime.fromISO('2026-12-20', { zone }).toJSDate()
     const slots: WeeklyPlanSlot[] = [
-      { id: 'p1', user_id: 'u1', weekday: 0, template_id: 'lift', sort_order: 0 },
-      { id: 'p2', user_id: 'u1', weekday: 0, template_id: 'walk', sort_order: 1 },
+      { id: 'p1', user_id: 'u1', weekday: 0, activity_id: 'lift', sort_order: 0 },
+      { id: 'p2', user_id: 'u1', weekday: 0, activity_id: 'walk', sort_order: 1 },
     ]
-    const sessions: WorkoutSession[] = [
+    const logs: ActivityLog[] = [
       {
-        id: 's1',
+        id: 'l1',
         user_id: 'u1',
-        template_id: 'lift',
-        name: 'Machine lift',
-        kind: 'strength',
+        activity_id: 'lift',
         performed_at: utcIso('2026-12-20T09:00'),
         tz_name: zone,
         tz_offset_minutes: -360,
         duration_minutes: 40,
-        rounds: null,
-        rpe: null,
         notes: null,
         created_at: utcIso('2026-12-20T09:40'),
       },
     ]
-    const week = weekPlanStatus(slots, sessions, weekStart, zone)
+    const week = weekPlanStatus(slots, logs, weekStart, zone)
     assert.equal(week[0]?.doneCount, 1)
     assert.equal(week[0]?.slots.length, 2)
-    assert.equal(isSlotDone(slots[0]!, sessions), true)
-    assert.equal(isSlotDone(slots[1]!, sessions), false)
+    assert.equal(isSlotDone(slots[0]!, logs), true)
+    assert.equal(isSlotDone(slots[1]!, logs), false)
   })
 })
 
-describe('sessionDraftFromTemplate', () => {
-  it('carries last weight and machine setting into a new session', () => {
-    const catalog: Exercise[] = [
+describe('totalsByCategory', () => {
+  it('splits logged minutes into strength and aerobic', () => {
+    const activities: Activity[] = [
       {
-        id: 'leg',
+        id: 'lift',
         user_id: 'u1',
-        name: 'Leg press',
-        track_weight: true,
-        track_machine_setting: true,
-        track_tut: true,
-        notes: null,
+        name: 'Lift weights',
+        category: 'strength',
+        default_duration_minutes: 40,
+        created_at: utcIso('2026-12-01T00:00'),
+      },
+      {
+        id: 'walk',
+        user_id: 'u1',
+        name: 'Walk',
+        category: 'aerobic',
+        default_duration_minutes: 40,
         created_at: utcIso('2026-12-01T00:00'),
       },
     ]
-    const template: WorkoutTemplate = {
-      id: 't1',
-      user_id: 'u1',
-      name: 'Machine lift',
-      kind: 'strength',
-      notes: null,
-      default_duration_minutes: 40,
-      default_rounds: null,
-      created_at: utcIso('2026-12-01T00:00'),
-      updated_at: utcIso('2026-12-01T00:00'),
-      exercises: [
-        {
-          exercise_id: 'leg',
-          sort_order: 0,
-          set_count: 3,
-          target_rep_min: 8,
-          target_rep_max: 12,
-          notes: null,
-        },
-      ],
-    }
-    const last = new Map<string, LastPerformance>([
-      [
-        'leg',
-        {
-          session_id: 's1',
-          performed_at: utcIso('2026-12-20T09:00'),
-          weight_lb: 200,
-          machine_setting: 'Seat 3 · back pad 2',
-          sets: emptySets(3),
-        },
-      ],
-    ])
-    const draft = sessionDraftFromTemplate(template, catalog, last, new Map([['leg', 'Seat 3 · back pad 2']]))
-    assert.equal(draft[0]?.weight_lb, 200)
-    assert.equal(draft[0]?.machine_setting, 'Seat 3 · back pad 2')
-    assert.equal(draft[0]?.sets.length, 3)
-    assert.equal(draft[0]?.sets[0]?.reps, null)
+    const logs: ActivityLog[] = [
+      {
+        id: 'l1',
+        user_id: 'u1',
+        activity_id: 'lift',
+        performed_at: utcIso('2026-12-20T09:00'),
+        tz_name: zone,
+        tz_offset_minutes: -360,
+        duration_minutes: 42,
+        notes: null,
+        created_at: utcIso('2026-12-20T09:42'),
+      },
+      {
+        id: 'l2',
+        user_id: 'u1',
+        activity_id: 'walk',
+        performed_at: utcIso('2026-12-20T18:00'),
+        tz_name: zone,
+        tz_offset_minutes: -360,
+        duration_minutes: 35,
+        notes: null,
+        created_at: utcIso('2026-12-20T18:35'),
+      },
+    ]
+    assert.deepEqual(totalsByCategory(logs, activities), {
+      strengthMinutes: 42,
+      aerobicMinutes: 35,
+      strengthSessions: 1,
+      aerobicSessions: 1,
+    })
   })
 })

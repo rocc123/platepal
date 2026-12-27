@@ -4,24 +4,19 @@ import { AuthGate } from './components/AuthGate'
 import { AddMealPage } from './pages/AddMealPage'
 import { EditMealPage } from './pages/EditMealPage'
 import { EditSavedMealPage } from './pages/EditSavedMealPage'
-import { ExerciseEditorPage, ExercisesPage } from './pages/ExercisesPage'
-import { HistoryPage } from './pages/HistoryPage'
+import { ActivitiesPage, ActivityEditorPage } from './pages/ActivitiesPage'
 import { LoginPage } from './pages/LoginPage'
 import { ChartsPage } from './pages/ChartsPage'
 import { SavedMealsPage } from './pages/SavedMealsPage'
-import { SessionPage } from './pages/SessionPage'
 import { SettingsPage } from './pages/SettingsPage'
-import { TemplateEditorPage } from './pages/TemplateEditorPage'
-import { TemplatesPage } from './pages/TemplatesPage'
 import { TodayPage } from './pages/TodayPage'
 import { TrainPage } from './pages/TrainPage'
+import { TrainReportsPage } from './pages/TrainReportsPage'
 import { WeeklyPlanPage } from './pages/WeeklyPlanPage'
 
 function hideAppNav(pathname: string): boolean {
   if (pathname === '/add' || pathname.startsWith('/meals/') || pathname.startsWith('/saved/')) return true
-  if (pathname.startsWith('/train/sessions/')) return true
-  if (pathname.startsWith('/train/templates/')) return true
-  if (pathname.startsWith('/train/exercises/')) return true
+  if (pathname.startsWith('/train/activities/')) return true
   return false
 }
 
@@ -96,14 +91,10 @@ export default function App() {
           <Route path="/saved/:id" element={<EditSavedMealPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/train" element={<TrainPage />} />
-          <Route path="/train/templates" element={<TemplatesPage />} />
-          <Route path="/train/templates/:id" element={<TemplateEditorPage />} />
-          <Route path="/train/exercises" element={<ExercisesPage />} />
-          <Route path="/train/exercises/:id" element={<ExerciseEditorPage />} />
+          <Route path="/train/activities" element={<ActivitiesPage />} />
+          <Route path="/train/activities/:id" element={<ActivityEditorPage />} />
           <Route path="/train/plan" element={<WeeklyPlanPage />} />
-          <Route path="/train/sessions/:id" element={<SessionPage />} />
-          <Route path="/train/history" element={<HistoryPage />} />
-          <Route path="/train/history/:exerciseId" element={<HistoryPage />} />
+          <Route path="/train/reports" element={<TrainReportsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

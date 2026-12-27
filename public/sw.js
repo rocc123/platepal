@@ -1,4 +1,4 @@
-const CACHE = 'plate-pal-v7'
+const CACHE = 'plate-pal-v8'
 const PRECACHE = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg']
 
 self.addEventListener('install', (event) => {

@@ -110,7 +110,7 @@ Netlify works too: same `dist` output, and `public/_redirects` is already in the
 - Basic PWA shell (Add to Home Screen)
 - USDA food search and barcodes (USDA branded labels, then Open Food Facts)
 - Multi-day protein/fiber charts and a week of 24-hour eating/fasting bars
-- Train: user-built exercises, templates, weekly plan, session logging, and progress history
+- Train: a weekly checklist of activities, logged by duration, with strength vs aerobic reports
 
 Food search uses the USDA FoodData Central `DEMO_KEY` unless you set `VITE_USDA_API_KEY` (free at [api.data.gov](https://api.data.gov/signup/)). Barcodes check the USDA branded-food label first (it is the manufacturer's own panel) and fall back to Open Food Facts. Live scan and barcode photos work in the installed PWA (Safari and Chrome) with a JavaScript decoder; you can still type the number. Neither key belongs in Supabase secrets.
 

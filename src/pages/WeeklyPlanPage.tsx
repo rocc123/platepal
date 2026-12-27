@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useUser } from '../components/AuthGate'
-import { fetchTemplates, fetchWeeklyPlan, saveWeeklyPlan } from '../lib/workoutStore'
-import { WEEKDAY_LABELS, kindLabel } from '../lib/workouts'
-import type { WeeklyPlanSlot, WorkoutTemplate } from '../lib/types'
+import { fetchActivities, fetchWeeklyPlan, saveWeeklyPlan } from '../lib/workoutStore'
+import { WEEKDAY_LABELS } from '../lib/workouts'
+import type { Activity, WeeklyPlanSlot } from '../lib/types'
 
-type DraftSlot = { weekday: number; template_id: string }
+type DraftSlot = { weekday: number; activity_id: string }
 
 export function WeeklyPlanPage() {
   const user = useUser()
-  const [templates, setTemplates] = useState<WorkoutTemplate[]>([])
+  const [activities, setActivities] = useState<Activity[]>([])
   const [slots, setSlots] = useState<DraftSlot[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -18,11 +18,11 @@ export function WeeklyPlanPage() {
 
   useEffect(() => {
     let active = true
-    Promise.all([fetchTemplates(user.id), fetchWeeklyPlan(user.id)])
-      .then(([nextTemplates, nextSlots]) => {
+    Promise.all([fetchActivities(user.id), fetchWeeklyPlan(user.id)])
+      .then(([nextActivities, nextSlots]) => {
         if (!active) return
-        setTemplates(nextTemplates)
-        setSlots(nextSlots.map((slot: WeeklyPlanSlot) => ({ weekday: slot.weekday, template_id: slot.template_id })))
+        setActivities(nextActivities)
+        setSlots(nextSlots.map((slot: WeeklyPlanSlot) => ({ weekday: slot.weekday, activity_id: slot.activity_id })))
       })
       .catch((err: unknown) => {
         if (active) setError(err instanceof Error ? err.message : 'Could not load the week plan.')
@@ -35,17 +35,14 @@ export function WeeklyPlanPage() {
     }
   }, [user.id])
 
-  function addSlot(weekday: number, templateId: string) {
-    if (!templateId) return
-    setSlots((current) => [...current, { weekday, template_id: templateId }])
+  function addSlot(weekday: number, activityId: string) {
+    if (!activityId) return
+    setSlots((current) => [...current, { weekday, activity_id: activityId }])
     setSaved(false)
   }
 
   function removeSlot(weekday: number, indexInDay: number) {
     setSlots((current) => {
-      const daySlots = current.filter((slot) => slot.weekday === weekday)
-      const target = daySlots[indexInDay]
-      if (!target) return current
       let seen = 0
       return current.filter((slot) => {
         if (slot.weekday !== weekday) return true
@@ -67,7 +64,7 @@ export function WeeklyPlanPage() {
         slots.map((slot) => {
           const sort = counters.get(slot.weekday) ?? 0
           counters.set(slot.weekday, sort + 1)
-          return { weekday: slot.weekday, template_id: slot.template_id, sort_order: sort }
+          return { weekday: slot.weekday, activity_id: slot.activity_id, sort_order: sort }
         }),
       )
       setSaved(true)
@@ -78,7 +75,7 @@ export function WeeklyPlanPage() {
     }
   }
 
-  const templateById = new Map(templates.map((row) => [row.id, row]))
+  const activityById = new Map(activities.map((row) => [row.id, row]))
 
   return (
     <div className="page">
@@ -88,12 +85,12 @@ export function WeeklyPlanPage() {
           Train
         </Link>
       </div>
-      <p className="lede">Assign any template to any day. Change this whenever the routine changes.</p>
+      <p className="lede">Assign any activity to any day. Change this whenever the routine changes.</p>
       {loading ? <p className="status">Loading…</p> : null}
       {error ? <p className="error">{error}</p> : null}
-      {templates.length === 0 && !loading ? (
+      {activities.length === 0 && !loading ? (
         <p className="status">
-          Create a template first. <Link to="/train/templates">Open templates</Link>
+          Create an activity first. <Link to="/train/activities">Open activities</Link>
         </p>
       ) : null}
       {WEEKDAY_LABELS.map((label, weekday) => {
@@ -103,12 +100,11 @@ export function WeeklyPlanPage() {
             <strong>{label}</strong>
             {daySlots.length === 0 ? <p className="status">Rest or unplanned.</p> : null}
             {daySlots.map((slot, index) => {
-              const template = templateById.get(slot.template_id)
+              const activity = activityById.get(slot.activity_id)
               return (
-                <div className="plan-row" key={`${weekday}-${index}-${slot.template_id}`}>
+                <div className="plan-row" key={`${weekday}-${index}-${slot.activity_id}`}>
                   <div>
-                    <strong>{template?.name ?? 'Missing template'}</strong>
-                    <span className="muted">{template ? kindLabel(template.kind) : ''}</span>
+                    <strong>{activity?.name ?? 'Missing activity'}</strong>
                   </div>
                   <button type="button" className="btn-secondary" onClick={() => removeSlot(weekday, index)}>
                     Remove
@@ -116,9 +112,9 @@ export function WeeklyPlanPage() {
                 </div>
               )
             })}
-            {templates.length ? (
+            {activities.length ? (
               <label className="field">
-                <span>Add template</span>
+                <span>Add activity</span>
                 <select
                   defaultValue=""
                   onChange={(event) => {
@@ -128,9 +124,9 @@ export function WeeklyPlanPage() {
                   }}
                 >
                   <option value="">Choose</option>
-                  {templates.map((template) => (
-                    <option key={template.id} value={template.id}>
-                      {template.name}
+                  {activities.map((activity) => (
+                    <option key={activity.id} value={activity.id}>
+                      {activity.name}
                     </option>
                   ))}
                 </select>

@@ -3,48 +3,73 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useUser } from '../components/AuthGate'
 import {
   addDays,
+  defaultWhenForDay,
   formatDayLabel,
   isSameLocalDay,
   localDayKey,
   parseLocalDayKey,
   startOfLocalDay,
   startOfNextLocalDay,
+  zoneStamp,
 } from '../lib/dates'
 import {
-  fetchSessionsForRange,
-  fetchTemplates,
+  applyStarterPlan,
+  createLog,
+  deleteLog,
+  fetchActivities,
+  fetchLogsForRange,
   fetchWeeklyPlan,
+  updateLog,
 } from '../lib/workoutStore'
 import {
   isSlotDone,
-  kindLabel,
-  sessionsOnDay,
+  logForActivity,
+  logsOnDay,
+  parseDurationMinutes,
+  categoryLabel,
   slotsForWeekday,
   startOfTrainingWeek,
+  totalsByCategory,
   weekdayIndex,
   weekPlanStatus,
 } from '../lib/workouts'
-import type { WeeklyPlanSlot, WorkoutSession, WorkoutTemplate } from '../lib/types'
+import type { Activity, ActivityLog, WeeklyPlanSlot } from '../lib/types'
 
 export function TrainPage() {
   const user = useUser()
   const [searchParams, setSearchParams] = useSearchParams()
   const [day, setDay] = useState(() => parseLocalDayKey(searchParams.get('d')) ?? new Date())
-  const [templates, setTemplates] = useState<WorkoutTemplate[]>([])
+  const [activities, setActivities] = useState<Activity[]>([])
   const [slots, setSlots] = useState<WeeklyPlanSlot[]>([])
-  const [sessions, setSessions] = useState<WorkoutSession[]>([])
+  const [logs, setLogs] = useState<ActivityLog[]>([])
+  const [minutes, setMinutes] = useState<Record<string, string>>({})
+  const [extraActivityId, setExtraActivityId] = useState('')
+  const [extraMinutes, setExtraMinutes] = useState('')
   const [loading, setLoading] = useState(true)
+  const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const weekStart = startOfTrainingWeek(day)
   const weekStartKey = localDayKey(weekStart)
   const dayKey = localDayKey(day)
-  const viewingToday = isSameLocalDay(day, new Date())
 
   function goTo(next: Date) {
     setDay(next)
     if (isSameLocalDay(next, new Date())) setSearchParams({})
     else setSearchParams({ d: localDayKey(next) })
+  }
+
+  async function reload() {
+    const start = startOfLocalDay(weekStart)
+    const end = startOfNextLocalDay(addDays(weekStart, 6))
+    const [nextActivities, nextSlots, nextLogs] = await Promise.all([
+      fetchActivities(user.id),
+      fetchWeeklyPlan(user.id),
+      fetchLogsForRange(user.id, start, end),
+    ])
+    setActivities(nextActivities)
+    setSlots(nextSlots)
+    setLogs(nextLogs)
   }
 
   useEffect(() => {
@@ -55,19 +80,12 @@ export function TrainPage() {
   useEffect(() => {
     let active = true
     setLoading(true)
-    const start = startOfLocalDay(weekStart)
-    const end = startOfNextLocalDay(addDays(weekStart, 6))
-    Promise.all([fetchTemplates(user.id), fetchWeeklyPlan(user.id), fetchSessionsForRange(user.id, start, end)])
-      .then(([nextTemplates, nextSlots, nextSessions]) => {
-        if (!active) return
-        setTemplates(nextTemplates)
-        setSlots(nextSlots)
-        setSessions(nextSessions)
-        setError(null)
+    reload()
+      .then(() => {
+        if (active) setError(null)
       })
       .catch((err: unknown) => {
-        if (!active) return
-        setError(err instanceof Error ? err.message : 'Could not load training.')
+        if (active) setError(err instanceof Error ? err.message : 'Could not load training.')
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -77,13 +95,86 @@ export function TrainPage() {
     }
   }, [user.id, weekStartKey])
 
-  const templateById = useMemo(() => new Map(templates.map((row) => [row.id, row])), [templates])
-  const week = useMemo(() => weekPlanStatus(slots, sessions, weekStart), [slots, sessions, weekStart])
+  const activityById = useMemo(() => new Map(activities.map((row) => [row.id, row])), [activities])
+  const week = useMemo(() => weekPlanStatus(slots, logs, weekStart), [slots, logs, weekStart])
   const daySlots = slotsForWeekday(slots, weekdayIndex(day))
-  const daySessions = sessionsOnDay(sessions, dayKey)
-  const unplanned = daySessions.filter(
-    (session) => !daySlots.some((slot) => slot.template_id === session.template_id),
-  )
+  const dayLogs = logsOnDay(logs, dayKey)
+  const plannedIds = new Set(daySlots.map((slot) => slot.activity_id))
+  const extraLogs = dayLogs.filter((log) => !plannedIds.has(log.activity_id))
+  const weekTotals = totalsByCategory(logs, activities)
+
+  function minutesFor(activity: Activity, log: ActivityLog | null): string {
+    if (minutes[activity.id] != null) return minutes[activity.id]
+    if (log) return String(log.duration_minutes)
+    return activity.default_duration_minutes == null ? '' : String(activity.default_duration_minutes)
+  }
+
+  async function markDone(activity: Activity, existing: ActivityLog | null, rawMinutes?: string) {
+    const duration = parseDurationMinutes(rawMinutes ?? minutesFor(activity, existing))
+    if (duration == null) {
+      setError('Enter how many minutes.')
+      return
+    }
+    setBusyId(activity.id)
+    setError(null)
+    try {
+      if (existing) {
+        await updateLog(existing.id, user.id, { duration_minutes: duration, notes: existing.notes })
+      } else {
+        const stamp = zoneStamp(defaultWhenForDay(day))
+        await createLog(user.id, {
+          activity_id: activity.id,
+          performed_at: stamp.eaten_at,
+          tz_name: stamp.tz_name,
+          tz_offset_minutes: stamp.tz_offset_minutes,
+          duration_minutes: duration,
+          notes: null,
+        })
+      }
+      await reload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save that activity.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function undo(log: ActivityLog) {
+    setBusyId(log.activity_id)
+    setError(null)
+    try {
+      await deleteLog(log.id, user.id)
+      await reload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not undo that activity.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function onStarter() {
+    setBusyId('starter')
+    setError(null)
+    try {
+      await applyStarterPlan(user.id)
+      await reload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add the starter plan.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function logExtra() {
+    const activity = activityById.get(extraActivityId)
+    if (!activity) {
+      setError('Choose an activity.')
+      return
+    }
+    await markDone(activity, logForActivity(dayLogs, activity.id), extraMinutes)
+    setExtraActivityId('')
+    setExtraMinutes('')
+  }
 
   return (
     <div className="page">
@@ -120,55 +211,84 @@ export function TrainPage() {
         </section>
       ) : null}
 
-      {!loading && templates.length === 0 ? (
+      {!loading && activities.length === 0 ? (
         <section className="card page">
-          <p className="lede">Build a weekly plan from templates you control. Nothing is locked to a preset routine.</p>
-          <Link className="btn linkish" to="/train/templates/new">
-            Create a template
-          </Link>
-          <Link className="btn-secondary linkish" to="/train/templates">
-            Templates and starter plan
+          <p className="lede">Check off what you did and how long it took. Add your own activities, or copy a starter list you can edit.</p>
+          <button type="button" className="btn" disabled={busyId === 'starter'} onClick={() => void onStarter()}>
+            {busyId === 'starter' ? 'Adding…' : 'Add starter plan'}
+          </button>
+          <Link className="btn-secondary linkish" to="/train/activities/new">
+            Create an activity
           </Link>
         </section>
       ) : null}
 
-      {!loading && templates.length > 0 ? (
+      {!loading && activities.length > 0 ? (
         <>
           <section className="card page">
             <div className="goal-head">
-              <span className="goal-label">Planned</span>
+              <span className="goal-label">Checklist</span>
               <Link className="text-back" to="/train/plan">
                 Edit week
               </Link>
             </div>
             {daySlots.length === 0 ? (
-              <p className="status">Nothing planned for this day. Assign templates on the week screen.</p>
+              <p className="status">Nothing planned for this day. Assign activities on the week screen.</p>
             ) : (
-              <div className="meal-list">
+              <div className="check-list">
                 {daySlots.map((slot) => {
-                  const template = templateById.get(slot.template_id)
-                  const done = isSlotDone(slot, daySessions)
-                  const logged = daySessions.find((session) => session.template_id === slot.template_id)
+                  const activity = activityById.get(slot.activity_id)
+                  if (!activity) return null
+                  const log = logForActivity(dayLogs, activity.id)
+                  const done = isSlotDone(slot, dayLogs)
                   return (
-                    <article className="plan-row" key={slot.id}>
+                    <article className={`check-row${done ? ' done' : ''}`} key={slot.id}>
                       <div>
-                        <strong>{template?.name ?? 'Template'}</strong>
+                        <strong>{activity.name}</strong>
                         <span className="muted">
-                          {template ? kindLabel(template.kind) : 'Missing template'}
-                          {done ? ' · Logged' : ''}
+                          {categoryLabel(activity.category)}
+                          {done ? ` · Done · ${log?.duration_minutes} min` : ' · Not yet'}
                         </span>
                       </div>
-                      {logged ? (
-                        <Link className="btn-secondary linkish" to={`/train/sessions/${logged.id}`}>
-                          Open
-                        </Link>
+                      <label className="check-mins">
+                        <span>Min</span>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          value={minutesFor(activity, log)}
+                          onChange={(event) =>
+                            setMinutes((current) => ({ ...current, [activity.id]: event.target.value }))
+                          }
+                        />
+                      </label>
+                      {done && log ? (
+                        <div className="check-actions">
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            disabled={busyId === activity.id}
+                            onClick={() => void markDone(activity, log)}
+                          >
+                            Update
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            disabled={busyId === activity.id}
+                            onClick={() => void undo(log)}
+                          >
+                            Undo
+                          </button>
+                        </div>
                       ) : (
-                        <Link
-                          className="btn linkish"
-                          to={`/train/sessions/new?template=${slot.template_id}${viewingToday ? '' : `&d=${dayKey}`}`}
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={busyId === activity.id}
+                          onClick={() => void markDone(activity, null)}
                         >
-                          Start
-                        </Link>
+                          Done
+                        </button>
                       )}
                     </article>
                   )
@@ -177,32 +297,78 @@ export function TrainPage() {
             )}
           </section>
 
-          {unplanned.length ? (
-            <section className="meal-list">
-              {unplanned.map((session) => (
-                <Link className="card meal-card" key={session.id} to={`/train/sessions/${session.id}`}>
-                  <time dateTime={session.performed_at}>{kindLabel(session.kind)}</time>
-                  <strong>{session.name}</strong>
-                  <span>Logged outside the plan</span>
-                </Link>
-              ))}
+          {extraLogs.length ? (
+            <section className="card page">
+              <span className="goal-label">Also logged</span>
+              {extraLogs.map((log) => {
+                const activity = activityById.get(log.activity_id)
+                return (
+                  <div className="plan-row" key={log.id}>
+                    <div>
+                      <strong>{activity?.name ?? 'Activity'}</strong>
+                      <span className="muted">{log.duration_minutes} min</span>
+                    </div>
+                    <button type="button" className="btn-secondary" onClick={() => void undo(log)}>
+                      Undo
+                    </button>
+                  </div>
+                )
+              })}
             </section>
           ) : null}
 
-          <Link
-            className="btn-secondary linkish"
-            to={`/train/sessions/new${viewingToday ? '' : `?d=${dayKey}`}`}
-          >
-            Log a session
-          </Link>
+          <section className="card page">
+            <span className="goal-label">Log something else</span>
+            <label className="field">
+              <span>Activity</span>
+              <select value={extraActivityId} onChange={(event) => setExtraActivityId(event.target.value)}>
+                <option value="">Choose</option>
+                {activities.map((activity) => (
+                  <option key={activity.id} value={activity.id}>
+                    {activity.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Minutes</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                value={extraMinutes}
+                onChange={(event) => {
+                  setExtraMinutes(event.target.value)
+                  if (extraActivityId) {
+                    setMinutes((current) => ({ ...current, [extraActivityId]: event.target.value }))
+                  }
+                }}
+              />
+            </label>
+            <button type="button" className="btn-secondary" onClick={() => void logExtra()}>
+              Log
+            </button>
+          </section>
         </>
       ) : null}
 
+      {!loading && activities.length > 0 ? (
+        <section className="card goal-stack">
+          <div className="goal-head">
+            <span className="goal-label">This week</span>
+            <Link className="text-back" to="/train/reports">
+              Reports
+            </Link>
+          </div>
+          <p className="lede">
+            Strength {Math.round(weekTotals.strengthMinutes)} min · Aerobic {Math.round(weekTotals.aerobicMinutes)} min
+          </p>
+        </section>
+      ) : null}
+
       <div className="train-links">
-        <Link to="/train/templates">Templates</Link>
-        <Link to="/train/exercises">Exercises</Link>
+        <Link to="/train/activities">Activities</Link>
         <Link to="/train/plan">Week plan</Link>
-        <Link to="/train/history">Progress</Link>
+        <Link to="/train/reports">Reports</Link>
       </div>
     </div>
   )
