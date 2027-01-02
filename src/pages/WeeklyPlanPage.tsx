@@ -91,7 +91,7 @@ export function WeeklyPlanPage() {
           Train
         </Link>
       </div>
-      <p className="lede">Set what you owe each day. A planned item that is still open after the day ends counts as missed. Changes apply from today.</p>
+      <p className="lede">Changes apply from today. Anything left undone when a day ends counts as missed.</p>
       {loading ? <p className="status">Loading…</p> : null}
       {error ? <p className="error">{error}</p> : null}
       {storedSlots && pickable.length === 0 ? (

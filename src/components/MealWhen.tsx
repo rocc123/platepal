@@ -15,19 +15,18 @@ type MealWhenProps = {
   durationMinutes: number
   periodId: number
   lookups: Lookups
-  compact?: boolean
   onDateChange: (date: string) => void
   onTimeChange: (time: string) => void
   onDurationChange: (minutes: number) => void
   onPeriodChange: (periodId: number) => void
 }
 
-function whenSummary(date: string, time: string, durationMinutes: number, periodLabel: string) {
+export function whenSummary(date: string, time: string, periodLabel: string) {
   try {
     const when = dateTimeFromInputs(date, time)
-    return `${when.toFormat('ccc, LLL d · t')} · ${periodLabel} · ${durationMinutes} min`
+    return `${periodLabel} · ${when.toFormat('ccc, LLL d · t')}`
   } catch {
-    return `${periodLabel} · ${durationMinutes} min`
+    return periodLabel
   }
 }
 
@@ -37,14 +36,12 @@ export function MealWhen({
   durationMinutes,
   periodId,
   lookups,
-  compact = false,
   onDateChange,
   onTimeChange,
   onDurationChange,
   onPeriodChange,
 }: MealWhenProps) {
   const [durationDraft, setDurationDraft] = useState<string | null>(null)
-  const periodLabel = lookups.periods.find((period) => period.id === periodId)?.label ?? 'Meal'
   let fastingHint = `Default ${DEFAULT_MEAL_DURATION_MINUTES} minutes. Fasting starts when the meal ends.`
   try {
     fastingHint = fastingStartsLabel(dateTimeFromInputs(date, time), durationMinutes)
@@ -57,7 +54,7 @@ export function MealWhen({
     setDurationDraft(null)
   }
 
-  const fields = (
+  return (
     <div className="when">
       <div className="item-grid when-grid">
         <label className="field">
@@ -122,17 +119,5 @@ export function MealWhen({
         ))}
       </div>
     </div>
-  )
-
-  if (!compact) return fields
-
-  return (
-    <details className="when-fold">
-      <summary>
-        <span>{whenSummary(date, time, durationMinutes, periodLabel)}</span>
-        <em>change if needed</em>
-      </summary>
-      {fields}
-    </details>
   )
 }

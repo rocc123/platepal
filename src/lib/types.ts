@@ -45,6 +45,16 @@ export type MealItem = {
     carbs_g: number
     fat_g: number
   }
+  /** The portion and nutrition last entered, which every amount change scales from. Never saved. */
+  basis?: {
+    quantity: number
+    grams: number | null
+    calories: number
+    protein_g: number
+    fiber_g: number
+    carbs_g: number
+    fat_g: number
+  }
 }
 
 export type Meal = {

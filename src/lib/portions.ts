@@ -166,18 +166,23 @@ function itemTotals(item: MealItem): NutritionTotals {
   }
 }
 
-function nutritionForGrams(item: MealItem, grams: number | null, factor: number): NutritionTotals {
-  if (grams != null && item.per_100g) {
-    const scale = grams / 100
-    return roundNutrition({
-      calories: item.per_100g.calories * scale,
-      protein_g: item.per_100g.protein_g * scale,
-      fiber_g: item.per_100g.fiber_g * scale,
-      carbs_g: item.per_100g.carbs_g * scale,
-      fat_g: item.per_100g.fat_g * scale,
-    })
-  }
-  return scaleTotals(itemTotals(item), factor)
+type PortionBasis = NonNullable<MealItem['basis']>
+
+function basisOf(item: MealItem): PortionBasis {
+  return (
+    item.basis ?? {
+      quantity: item.quantity && item.quantity > 0 ? item.quantity : 1,
+      grams: item.grams,
+      ...itemTotals(item),
+    }
+  )
+}
+
+/** Always scales from the basis. Scaling the last result would lose it at 0 and round on every key. */
+function nutritionAt(item: MealItem, basis: PortionBasis, quantity: number, grams: number | null): NutritionTotals {
+  if (grams != null && item.per_100g) return scaleTotals(item.per_100g, grams / 100)
+  const factor = grams != null && basis.grams ? grams / basis.grams : quantity / basis.quantity
+  return scaleTotals(basis, factor)
 }
 
 export function parseHouseholdPhrase(text: string, grams?: number | null): HouseholdPortion | null {
@@ -401,66 +406,79 @@ export function portionFromHousehold(
 
 export function setItemQuantity(item: MealItem, quantity: number): MealItem {
   const current = ensurePortion(item)
-  const previous = current.quantity && current.quantity > 0 ? current.quantity : 1
-  const factor = quantity / previous
+  const basis = basisOf(current)
   const grams =
     current.grams_per_unit != null
       ? quantity * current.grams_per_unit
-      : current.grams == null
+      : basis.grams == null
         ? null
-        : current.grams * factor
+        : (basis.grams * quantity) / basis.quantity
   return {
     ...current,
+    basis,
     quantity,
     grams: grams == null ? null : roundGrams(grams),
-    ...nutritionForGrams(current, grams, factor),
+    ...nutritionAt(current, basis, quantity, grams),
   }
 }
 
+/** Changes how the same food is measured. Nutrition stays put unless the grams were unknown. */
 export function setItemMeasure(item: MealItem, measure: PortionMeasure): MealItem {
   const current = ensurePortion(item)
   if (measure.unit === current.unit && measure.gramsPerUnit === current.grams_per_unit) return current
-  const grams = current.grams
-  let quantity = current.quantity ?? 1
-  let nextGrams = grams
-  if (measure.gramsPerUnit != null && grams != null) {
-    quantity = grams / measure.gramsPerUnit
-    nextGrams = grams
-  } else if (measure.gramsPerUnit != null) {
-    nextGrams = quantity * measure.gramsPerUnit
-  }
-  const factor =
-    grams != null && grams > 0 && nextGrams != null ? nextGrams / grams : 1
-  return {
+  const basis = basisOf(current)
+  const perUnit = measure.gramsPerUnit
+  const next: MealItem = {
     ...current,
     unit: measure.unit,
-    grams_per_unit: measure.gramsPerUnit,
-    quantity,
-    grams: nextGrams == null ? null : roundGrams(nextGrams),
+    grams_per_unit: perUnit,
     measures: availableMeasures({ ...current, measures: [...(current.measures ?? []), measure] }),
-    ...nutritionForGrams(current, nextGrams, factor),
+  }
+  if (perUnit != null && current.grams != null && basis.grams != null) {
+    return {
+      ...next,
+      basis: { ...basis, quantity: basis.grams / perUnit || 1 },
+      quantity: current.grams / perUnit,
+    }
+  }
+  const quantity = current.quantity ?? 1
+  return {
+    ...next,
+    basis: undefined,
+    grams: perUnit != null ? roundGrams(quantity * perUnit) : current.grams,
   }
 }
 
 export function setItemGrams(item: MealItem, grams: number | null): MealItem {
   const current = ensurePortion(item)
+  const basis = basisOf(current)
   if (grams == null) {
-    return { ...current, grams: null }
+    const { quantity, grams: _grams, ...nutrition } = basis
+    return { ...current, basis, quantity, grams: null, ...nutrition }
   }
-  const previous = current.grams
-  const factor = previous != null && previous > 0 ? grams / previous : 1
   const quantity =
     current.grams_per_unit != null && current.grams_per_unit > 0
       ? grams / current.grams_per_unit
       : current.unit === 'g'
         ? grams
-        : current.quantity
+        : basis.quantity
   return {
     ...current,
+    basis,
     grams: roundGrams(grams),
     quantity,
-    ...nutritionForGrams(current, grams, factor),
+    ...nutritionAt(current, basis, quantity, grams),
   }
+}
+
+/** A typed number replaces the looked-up one, so later amount changes scale from it. */
+export function setItemNutrition(item: MealItem, patch: Partial<NutritionTotals>): MealItem {
+  return { ...item, ...patch, basis: undefined, per_100g: undefined }
+}
+
+/** The item as stored, without the state used only while editing. */
+export function withoutBasis({ basis: _basis, ...item }: MealItem): MealItem {
+  return item
 }
 
 export function findMeasure(item: MealItem, key: string): PortionMeasure | undefined {

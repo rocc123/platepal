@@ -55,7 +55,7 @@ export function ActivitiesPage() {
           Train
         </Link>
       </div>
-      <p className="lede">Checklist items. Tag each one Strength or Aerobic so reports can split the time.</p>
+      <p className="lede">Reports split your time by strength and aerobic.</p>
       {loading ? <p className="status">Loading…</p> : null}
       {error ? <p className="error">{error}</p> : null}
       <Link className="btn linkish" to="/train/activities/new">

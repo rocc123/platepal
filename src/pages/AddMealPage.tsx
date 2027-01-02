@@ -1,17 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { BarcodePicker } from '../components/BarcodePicker'
 import { FoodSearch } from '../components/FoodSearch'
 import { MealEditor } from '../components/MealEditor'
 import { MethodRow, type Helper } from '../components/MethodRow'
 import { PhotoPicker } from '../components/PhotoPicker'
-import { PreviousFoodsShelf } from '../components/PreviousFoodPicker'
+import { PreviousFoodPicker } from '../components/PreviousFoodPicker'
 import { usePreviousFoods } from '../components/usePreviousFoods'
 import { SavedMealPicker } from '../components/SavedMealPicker'
 import { useUser } from '../components/AuthGate'
 import { analyzeMeal, resizeImageToJpeg } from '../lib/analyze'
 import {
   dateTimeFromInputs,
+  dayPath,
   defaultWhenForDay,
   inferPeriodFromWhen,
   localDateInput,
@@ -26,7 +27,7 @@ import { mealNameFromItems } from '../lib/mealNames'
 import { defaultSavedMealName, itemsFromSavedMeal } from '../lib/savedMeals'
 import { portionAssumption } from '../lib/foods'
 import { previousFoodAssumption } from '../lib/previousFoods'
-import { createMeal, createSavedMeal, fetchSavedMeals, loadLookups } from '../lib/supabase'
+import { createSavedMeal, fetchSavedMeals, loadLookups, saveMeal } from '../lib/supabase'
 import { sumItems } from '../lib/totals'
 import type { MealItem, SavedMeal } from '../lib/types'
 
@@ -39,12 +40,12 @@ export function AddMealPage() {
   const day = parseLocalDayKey(searchParams.get('d')) ?? new Date()
   const dayKey = searchParams.get('d')
   function goBack(replace = false) {
-    navigate(dayKey ? `/?d=${dayKey}` : '/', { replace })
+    navigate(dayPath(dayKey), { replace })
   }
   const initialWhen = defaultWhenForDay(day)
   const [lookups, setLookupsState] = useState(getLookups)
   const [step, setStep] = useState<Step>('capture')
-  const [helper, setHelper] = useState<Helper | null>(null)
+  const [helper, setHelper] = useState<Helper>('photo')
   const [file, setFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [note, setNote] = useState('')
@@ -64,8 +65,9 @@ export function AddMealPage() {
   const [savedMealName, setSavedMealName] = useState('')
   const [savedMealNameTouched, setSavedMealNameTouched] = useState(false)
   const [savedMeals, setSavedMeals] = useState<SavedMeal[]>([])
-  const [savedMealsLoading, setSavedMealsLoading] = useState(true)
-  const { foods: previousFoods, loading: previousFoodsLoading } = usePreviousFoods(user.id)
+  const previousFoods = usePreviousFoods(user.id)
+  /** Kept across tries, so saving again after a failure does not log the meal twice. */
+  const mealId = useRef<string | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -96,9 +98,6 @@ export function AddMealPage() {
       .catch(() => {
         if (active) setSavedMeals([])
       })
-      .finally(() => {
-        if (active) setSavedMealsLoading(false)
-      })
     return () => {
       active = false
     }
@@ -109,10 +108,6 @@ export function AddMealPage() {
       if (previewUrl) URL.revokeObjectURL(previewUrl)
     }
   }, [previewUrl])
-
-  function toggleHelper(next: Helper) {
-    setHelper((current) => (current === next ? null : next))
-  }
 
   function applyFirstEstimate(patch: {
     items: MealItem[]
@@ -238,7 +233,8 @@ export function AddMealPage() {
     try {
       const stamp = zoneStamp(dateTimeFromInputs(date, time))
       const totals = sumItems(named)
-      await createMeal(user.id, {
+      mealId.current ??= crypto.randomUUID()
+      await saveMeal(mealId.current, user.id, {
         name: resolvedMealName.trim() || suggestedMealName,
         note: note.trim() || null,
         source_id: sourceId,
@@ -269,17 +265,10 @@ export function AddMealPage() {
       <div className="page add-meal">
         <div className="review-top">
           <button type="button" className="text-back" onClick={() => setStep('capture')}>
-            ← Back to plate
+            ← Back
           </button>
         </div>
-        <header className="review-head">
-          <p className="composer-kicker">Step 2 of 2</p>
-          <h1>Check the numbers</h1>
-          <p className="lede">
-            A food name is enough to save. Combine rows if a recipe or burger was split too far, or
-            add a side if it was lumped together.
-          </p>
-        </header>
+        <h1>Check the numbers</h1>
         <MealEditor
           name={resolvedMealName}
           note={note}
@@ -294,7 +283,6 @@ export function AddMealPage() {
           saveAsSavedMeal={saveAsSavedMeal}
           showSavedMealCheckbox
           savedMealName={resolvedSavedName}
-          compactWhen
           saving={saving}
           error={error}
           onNameChange={(next) => {
@@ -322,11 +310,28 @@ export function AddMealPage() {
             setSavedMealName(next)
           }}
           onSave={onSave}
-          onCancel={goBack}
+          onCancel={() => goBack()}
         />
       </div>
     )
   }
+
+  const noteBox = (label: string, placeholder: string) => (
+    <label className="field">
+      <span>{label}</span>
+      <textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder={placeholder} />
+    </label>
+  )
+  const analyzeButton = (
+    <button
+      type="button"
+      className="btn"
+      disabled={analyzing || !canAnalyze}
+      onClick={() => void onAnalyze()}
+    >
+      {analyzing ? 'Reading the plate…' : file ? 'Analyze photo' : 'Analyze'}
+    </button>
+  )
 
   return (
     <div className="page add-meal">
@@ -335,151 +340,89 @@ export function AddMealPage() {
           Cancel
         </button>
       </div>
+      <h1>Add meal</h1>
 
-      <section className="composer">
-        <p className="composer-kicker">Step 1 of 2</p>
-        <h1>What was on the plate?</h1>
-        <p className="lede">
-          Repeat a saved meal, reuse a food you already logged, or start with a note or photo. We
-          name the dish the way you would say it — a burger on lettuce stays one food, not a pile of
-          leaves.
-        </p>
+      {items ? (
+        <button type="button" className="continue-banner" onClick={() => setStep('review')}>
+          <span>
+            <strong>
+              {namedCount} food{namedCount === 1 ? '' : 's'} in this meal
+            </strong>
+            <span className="continue-meta">Anything you add joins {namedCount === 1 ? 'it' : 'them'}.</span>
+          </span>
+          <span className="continue-go">Review →</span>
+        </button>
+      ) : null}
 
-        {items ? (
-          <button type="button" className="continue-banner" onClick={() => setStep('review')}>
-            <span>
-              <strong>Your estimate is still here</strong>
-              <span className="continue-meta">
-                {namedCount > 0
-                  ? `${namedCount} food${namedCount === 1 ? '' : 's'} ready to review`
-                  : 'Nothing was cleared — pick up where you left off'}
-              </span>
-            </span>
-            <span className="continue-go">Review →</span>
-          </button>
-        ) : null}
+      <MethodRow methods={['photo', 'describe', 'search', 'barcode']} helper={helper} onPick={setHelper} />
 
-        <div className="saved-shelf">
-          <div className="saved-shelf-head">
-            <p className="composer-kicker">Saved meals</p>
-            <p className="helper-copy">
-              {savedMealsLoading
-                ? 'Looking up what you kept…'
-                : savedMeals.length
-                  ? 'Tap one to reuse it. You can still edit the numbers.'
-                  : 'Keep a meal on the next screen and name it — Oat Breakfast, Friday chicken, whatever you’ll look up later.'}
-            </p>
-          </div>
-          {savedMealsLoading || savedMeals.length ? (
-            <SavedMealPicker meals={savedMeals} loading={savedMealsLoading} onPick={applySavedMeal} />
+      {helper === 'photo' ? (
+        <div className="helper-panel">
+          <PhotoPicker previewUrl={previewUrl} onPick={pickFile} onClear={clearFile} />
+          {file ? (
+            <>
+              {noteBox('Anything the photo misses? (optional)', 'No bun, cooked in butter')}
+              {analyzeButton}
+            </>
           ) : null}
         </div>
+      ) : null}
 
-        <PreviousFoodsShelf
-          foods={previousFoods}
-          loading={previousFoodsLoading}
-          onPick={applyPreviousFood}
-        />
+      {helper === 'describe' ? (
+        <div className="helper-panel">
+          {noteBox('What did you eat?', '200g chicken, rice, and a pile of broccoli')}
+          {analyzeButton}
+        </div>
+      ) : null}
 
-        <label className="field plate-note">
-          <span>
-            Describe it <em>optional if you use a photo or lookup</em>
-          </span>
-          <textarea
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            placeholder="200g chicken, rice, and a pile of broccoli"
-          />
-        </label>
-
-        {namedCount > 0 ? (
-          <p className="helper-copy">
-            Photo, lookup, and barcode add another food to this meal. They do not replace what you
-            already have.
-          </p>
-        ) : null}
-
-        <MethodRow helper={helper} fileAdded={Boolean(file)} onToggle={toggleHelper} />
-
-        {helper === 'photo' ? (
-          <div className="helper-panel">
-            <p className="helper-copy">
-              A photo is enough on its own. Take one now, or upload a picture already on your phone.
-              A plated meal or a recipe card both work — recipes log as the finished dish, not one row
-              per ingredient.
-            </p>
-            <PhotoPicker previewUrl={previewUrl} onPick={pickFile} onClear={clearFile} />
-          </div>
-        ) : null}
-
-        {helper === 'search' ? (
-          <div className="helper-panel">
-            <p className="helper-copy">
-              Foods you already logged come first. USDA is there if this one is new.
-            </p>
-            <FoodSearch
-              label="Search your foods or USDA"
-              previousFoods={previousFoods}
-              onPick={(item, hit) => {
-                if (hit) {
-                  applyFirstEstimate({
-                    items: [item],
-                    confidence: 0.7,
-                    assumptions: portionAssumption('USDA FoodData Central', hit),
-                    sourceCode: 'manual',
-                  })
-                  return
-                }
-                applyPreviousFood(item)
-              }}
-            />
-          </div>
-        ) : null}
-
-        {helper === 'barcode' ? (
-          <div className="helper-panel">
-            <p className="helper-copy">
-              Scan with the camera, upload a barcode photo from your phone, or type the number. That also skips
-              analyze. US products use the USDA copy of the label; anything else comes from Open
-              Food Facts, so check the serving there.
-            </p>
-            <BarcodePicker
-              onPick={(item, nextAssumptions, confidence) => {
+      {helper === 'search' ? (
+        <div className="helper-panel">
+          <FoodSearch
+            label="Search your foods or USDA"
+            previousFoods={previousFoods}
+            onPick={(item, hit) => {
+              if (hit) {
                 applyFirstEstimate({
                   items: [item],
-                  confidence,
-                  assumptions: nextAssumptions,
+                  confidence: 0.7,
+                  assumptions: portionAssumption('USDA FoodData Central', hit),
                   sourceCode: 'manual',
                 })
-              }}
-            />
-          </div>
-        ) : null}
-
-        {error ? <p className="error">{error}</p> : null}
-
-        <div className="capture-actions">
-          <button
-            type="button"
-            className="btn"
-            disabled={analyzing || !canAnalyze}
-            onClick={() => void onAnalyze()}
-          >
-            {analyzing ? 'Reading the plate…' : 'Analyze this plate'}
-          </button>
-          {!canAnalyze ? (
-            <p className="hint">Add a note or photo first — or skip analyze and type the numbers.</p>
-          ) : (
-            <p className="hint">
-              We estimate protein and fiber, and keep composed dishes together. You can split or
-              combine foods on the next screen.
-            </p>
-          )}
-          <button type="button" className="text-action" disabled={analyzing} onClick={onManual}>
-            {items ? 'Back to the numbers' : 'Skip — I’ll type protein and fiber'}
-          </button>
+                return
+              }
+              applyPreviousFood(item)
+            }}
+          />
         </div>
-      </section>
+      ) : null}
+
+      {helper === 'barcode' ? (
+        <div className="helper-panel">
+          <BarcodePicker
+            onPick={(item, nextAssumptions, confidence) => {
+              applyFirstEstimate({
+                items: [item],
+                confidence,
+                assumptions: nextAssumptions,
+                sourceCode: 'manual',
+              })
+            }}
+          />
+        </div>
+      ) : null}
+
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      <button type="button" className="btn-secondary" disabled={analyzing} onClick={onManual}>
+        {items ? 'Back to the numbers' : 'Type the numbers myself'}
+      </button>
+
+      <SavedMealPicker meals={savedMeals} onPick={applySavedMeal} />
+      <PreviousFoodPicker foods={previousFoods} onPick={applyPreviousFood} />
     </div>
   )
 }

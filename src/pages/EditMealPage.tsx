@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { MealEditor } from '../components/MealEditor'
 import { useUser } from '../components/AuthGate'
-import { dateTimeFromInputs, fromUtc, inferPeriodFromWhen, localDateInput, localTimeInput, zoneStamp } from '../lib/dates'
+import { dateTimeFromInputs, dayPath, fromUtc, inferPeriodFromWhen, localDateInput, localTimeInput, zoneStamp } from '../lib/dates'
 import { DEFAULT_MEAL_DURATION_MINUTES, parseDurationMinutes } from '../lib/fasting'
 import { getLookups, periodById } from '../lib/lookups'
 import { mealNameFromItems } from '../lib/mealNames'
 import { defaultSavedMealName } from '../lib/savedMeals'
-import { createSavedMeal, deleteMeal, fetchMealWithItems, loadLookups, updateMeal } from '../lib/supabase'
+import { createSavedMeal, deleteMeal, fetchMealWithItems, loadLookups, saveMeal } from '../lib/supabase'
 import { sumItems } from '../lib/totals'
 import type { Meal, MealItem } from '../lib/types'
 
@@ -15,6 +15,8 @@ export function EditMealPage() {
   const { id } = useParams()
   const user = useUser()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const backTo = dayPath(searchParams.get('d'))
   const [meal, setMeal] = useState<Meal | null>(null)
   const [note, setNote] = useState('')
   const [mealName, setMealName] = useState('')
@@ -90,7 +92,7 @@ export function EditMealPage() {
     try {
       const totals = sumItems(named)
       const stamp = zoneStamp(dateTimeFromInputs(date, time))
-      await updateMeal(meal.id, user.id, {
+      await saveMeal(meal.id, user.id, {
         name: resolvedMealName.trim() || suggestedMealName,
         note: note.trim() || null,
         source_id: meal.source_id,
@@ -109,7 +111,7 @@ export function EditMealPage() {
           ...totals,
         })
       }
-      navigate('/', { replace: true })
+      navigate(backTo, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save meal.')
       setSaving(false)
@@ -122,7 +124,7 @@ export function EditMealPage() {
     setError(null)
     try {
       await deleteMeal(meal.id, user.id)
-      navigate('/', { replace: true })
+      navigate(backTo, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not delete meal.')
       setSaving(false)
@@ -137,7 +139,7 @@ export function EditMealPage() {
     return (
       <div className="page">
         <p className="error">{error ?? 'Meal not found.'}</p>
-        <button type="button" className="btn-secondary" onClick={() => navigate('/')}>
+        <button type="button" className="btn-secondary" onClick={() => navigate(backTo)}>
           Back
         </button>
       </div>
@@ -200,7 +202,7 @@ export function EditMealPage() {
           setSavedMealName(next)
         }}
         onSave={onSave}
-        onCancel={() => navigate('/')}
+        onCancel={() => navigate(backTo)}
         onDelete={onDelete}
       />
     </div>

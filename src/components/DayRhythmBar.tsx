@@ -64,7 +64,7 @@ export function DayRhythmTrack({
               key={span.mealIds.join('-')}
               className={className}
               style={style}
-              to={`/meals/${span.mealIds[0]}`}
+              to={`/meals/${span.mealIds[0]}?d=${dayKey}`}
               title={title}
               aria-label={title}
             />

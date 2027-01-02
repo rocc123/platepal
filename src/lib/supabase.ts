@@ -4,7 +4,7 @@ import { fromUtc, startOfLocalDay, startOfNextLocalDay, zoneStamp } from './date
 import { resolveSupabaseBrowserEnv } from './env'
 import { parseDurationMinutes } from './fasting'
 import { LOOKUP_SEED, inferPeriodId, setLookups, sourceIdByCode, type Lookups } from './lookups'
-import { ensurePortion } from './portions'
+import { ensurePortion, withoutBasis } from './portions'
 import { uniquePreviousFoods, type PreviousFood } from './previousFoods'
 import type { Meal, MealItem, MealPeriodRow, MealSourceRow, Profile, SavedMeal, SessionUser } from './types'
 
@@ -551,11 +551,10 @@ type MealWrite = {
   items: MealItem[]
 }
 
-function itemRows(mealId: string, items: MealItem[]) {
+function itemRows(items: MealItem[]) {
   return items.map((item, index) => {
     const portion = ensurePortion(item)
     return {
-      meal_id: mealId,
       name: portion.name.trim(),
       grams: portion.grams,
       quantity: portion.quantity ?? 1,
@@ -573,123 +572,32 @@ function itemRows(mealId: string, items: MealItem[]) {
   })
 }
 
-export async function createMeal(userId: string, input: MealWrite): Promise<{ id: string }> {
-  if (usingLocalData) {
-    const id = crypto.randomUUID()
-    const db = readDb()
-    db.meals.push({
-      id,
-      user_id: userId,
-      eaten_at: input.eaten_at,
-      duration_minutes: parseDurationMinutes(input.duration_minutes),
-      name: input.name.trim(),
-      note: input.note,
-      source_id: input.source_id,
-      meal_period_id: input.meal_period_id,
-      tz_name: input.tz_name,
-      tz_offset_minutes: input.tz_offset_minutes,
-      calories: input.calories,
-      protein_g: input.protein_g,
-      fiber_g: input.fiber_g,
-      carbs_g: input.carbs_g,
-      fat_g: input.fat_g,
-      confidence: input.confidence,
-    })
-    for (const row of itemRows(id, input.items)) {
-      db.meal_items.push({ ...row, id: crypto.randomUUID() })
-    }
-    writeDb(db)
-    return { id }
+/**
+ * Creates the meal, or replaces it and its foods if `mealId` exists. Pass the same id when retrying,
+ * so a save whose reply was lost is not logged twice.
+ */
+export async function saveMeal(mealId: string, userId: string, input: MealWrite): Promise<void> {
+  const { items, ...fields } = input
+  const meal = {
+    ...fields,
+    name: input.name.trim(),
+    duration_minutes: parseDurationMinutes(input.duration_minutes),
   }
+  const rows = itemRows(items)
 
-  const { data, error } = await getSupabase()
-    .from('meals')
-    .insert({
-      user_id: userId,
-      eaten_at: input.eaten_at,
-      duration_minutes: parseDurationMinutes(input.duration_minutes),
-      name: input.name.trim(),
-      note: input.note,
-      source_id: input.source_id,
-      meal_period_id: input.meal_period_id,
-      tz_name: input.tz_name,
-      tz_offset_minutes: input.tz_offset_minutes,
-      calories: input.calories,
-      protein_g: input.protein_g,
-      fiber_g: input.fiber_g,
-      carbs_g: input.carbs_g,
-      fat_g: input.fat_g,
-      confidence: input.confidence,
-    })
-    .select('id')
-    .single()
-  if (error || !data) throw new Error(error?.message ?? 'Could not save meal.')
-  const rows = itemRows(data.id, input.items)
-  if (rows.length) {
-    const { error: itemError } = await getSupabase().from('meal_items').insert(rows)
-    if (itemError) throw new Error(itemError.message)
-  }
-  return { id: data.id as string }
-}
-
-export async function updateMeal(mealId: string, userId: string, input: MealWrite): Promise<void> {
   if (usingLocalData) {
     const db = readDb()
-    const index = db.meals.findIndex((m) => m.id === mealId && m.user_id === userId)
-    if (index === -1) throw new Error('Meal not found.')
-    db.meals[index] = {
-      ...db.meals[index],
-      name: input.name.trim(),
-      note: input.note,
-      source_id: input.source_id,
-      meal_period_id: input.meal_period_id,
-      eaten_at: input.eaten_at,
-      duration_minutes: parseDurationMinutes(input.duration_minutes),
-      tz_name: input.tz_name,
-      tz_offset_minutes: input.tz_offset_minutes,
-      calories: input.calories,
-      protein_g: input.protein_g,
-      fiber_g: input.fiber_g,
-      carbs_g: input.carbs_g,
-      fat_g: input.fat_g,
-      confidence: input.confidence,
-    }
-    db.meal_items = db.meal_items.filter((item) => item.meal_id !== mealId)
-    for (const row of itemRows(mealId, input.items)) {
-      db.meal_items.push({ ...row, id: crypto.randomUUID() })
-    }
+    db.meals = [...db.meals.filter((row) => row.id !== mealId), { ...meal, id: mealId, user_id: userId }]
+    db.meal_items = [
+      ...db.meal_items.filter((row) => row.meal_id !== mealId),
+      ...rows.map((row) => ({ ...row, id: crypto.randomUUID(), meal_id: mealId })),
+    ]
     writeDb(db)
     return
   }
 
-  const { error } = await getSupabase()
-    .from('meals')
-    .update({
-      name: input.name.trim(),
-      note: input.note,
-      source_id: input.source_id,
-      meal_period_id: input.meal_period_id,
-      eaten_at: input.eaten_at,
-      duration_minutes: parseDurationMinutes(input.duration_minutes),
-      tz_name: input.tz_name,
-      tz_offset_minutes: input.tz_offset_minutes,
-      calories: input.calories,
-      protein_g: input.protein_g,
-      fiber_g: input.fiber_g,
-      carbs_g: input.carbs_g,
-      fat_g: input.fat_g,
-      confidence: input.confidence,
-    })
-    .eq('id', mealId)
-    .eq('user_id', userId)
+  const { error } = await getSupabase().rpc('save_meal', { p_id: mealId, p_meal: meal, p_items: rows })
   if (error) throw new Error(error.message)
-  const { error: deleteError } = await getSupabase().from('meal_items').delete().eq('meal_id', mealId)
-  if (deleteError) throw new Error(deleteError.message)
-  const rows = itemRows(mealId, input.items)
-  if (rows.length) {
-    const { error: itemError } = await getSupabase().from('meal_items').insert(rows)
-    if (itemError) throw new Error(itemError.message)
-  }
 }
 
 export async function deleteMeal(mealId: string, userId: string): Promise<void> {
@@ -788,7 +696,7 @@ function savedMealFields(input: SavedMealInput) {
     fiber_g: input.fiber_g,
     carbs_g: input.carbs_g,
     fat_g: input.fat_g,
-    items: input.items,
+    items: input.items.map(withoutBasis),
   }
 }
 

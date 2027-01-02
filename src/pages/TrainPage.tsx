@@ -290,7 +290,7 @@ export function TrainPage() {
 
       {ready && activities.length === 0 ? (
         <section className="card page">
-          <p className="lede">Check off what you did and how long it took. Add your own activities, or copy a starter list you can edit.</p>
+          <p className="lede">Start with a plan you can edit, or add your own activities.</p>
           <button type="button" className="btn" disabled={busyId === 'starter'} onClick={() => void onStarter()}>
             {busyId === 'starter' ? 'Adding…' : 'Add starter plan'}
           </button>
@@ -309,7 +309,7 @@ export function TrainPage() {
               </span>
             </div>
             {daySlots.length === 0 ? (
-              <p className="status">Nothing planned for this day. Assign activities on the schedule.</p>
+              <p className="status">Nothing planned.</p>
             ) : (
               <div className="check-list">
                 {daySlots.map((slot) => {

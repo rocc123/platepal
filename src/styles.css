@@ -27,6 +27,11 @@
   box-sizing: border-box;
 }
 
+/* Keeps a focused field clear of the bars fixed to the bottom. */
+html {
+  scroll-padding-bottom: 110px;
+}
+
 html,
 body,
 #root {
@@ -316,6 +321,12 @@ a {
   grid-column: 1 / -1;
 }
 
+.btn.linkish {
+  background: var(--ink);
+  color: #f4f7fa;
+  border-color: transparent;
+}
+
 .linkish {
   display: inline-flex;
   align-items: center;
@@ -374,6 +385,7 @@ a {
 
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
@@ -385,7 +397,6 @@ a {
 }
 
 .field em,
-.when-fold em,
 .extras em {
   font-style: normal;
   font-weight: 500;
@@ -620,16 +631,6 @@ textarea {
   font-size: 0.9rem;
 }
 
-.assumptions {
-  display: grid;
-  gap: 4px;
-  padding: 12px 14px;
-  border-radius: 8px;
-  background: #e8eef3;
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
 .saved-row {
   display: grid;
   gap: 10px;
@@ -671,6 +672,43 @@ textarea {
   font-size: 2.6rem;
   font-weight: 560;
   letter-spacing: -0.04em;
+}
+
+.save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 14px;
+  align-items: center;
+  margin: 0 -18px;
+  padding: 10px 18px calc(10px + env(safe-area-inset-bottom));
+  background: rgba(247, 249, 251, 0.95);
+  border-top: 1px solid var(--line);
+  backdrop-filter: blur(14px);
+}
+
+.save-bar .error {
+  grid-column: 1 / -1;
+}
+
+.meal-details summary span {
+  display: grid;
+  gap: 1px;
+  padding: 8px 0;
+  color: var(--muted);
+}
+
+.meal-details summary strong {
+  color: var(--ink);
+}
+
+.meal-details-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 8px;
 }
 
 .totals-line {
@@ -765,19 +803,29 @@ textarea {
 }
 
 .period-toggle {
-  grid-template-columns: 1fr 1fr 1fr 1fr;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .period-toggle .btn,
 .period-toggle .btn-secondary,
 .range-toggle .btn,
 .range-toggle .btn-secondary {
-  padding: 0 8px;
-  font-size: 0.82rem;
+  padding: 0 2px;
+  font-size: 0.8rem;
+}
+
+.when-grid {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+}
+
+.when-grid input {
+  padding: 12px 10px;
 }
 
 .when {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -850,11 +898,6 @@ textarea {
   font-size: 0.85rem;
   font-weight: 600;
   color: var(--muted);
-}
-
-.fasting-empty .btn {
-  justify-self: start;
-  margin-top: 4px;
 }
 
 .day-rhythm {
@@ -1029,6 +1072,34 @@ textarea {
   overflow: hidden;
 }
 
+.chart.bars-only {
+  gap: 2px;
+  min-height: 120px;
+}
+
+.chart.bars-only .chart-col {
+  grid-template-rows: 120px;
+}
+
+.chart-weeks {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+}
+
+.chart-weeks span {
+  display: grid;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.chart-weeks strong {
+  color: var(--ink);
+  font-size: 0.92rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .chart.dense {
   gap: 2px;
 }
@@ -1060,6 +1131,10 @@ textarea {
   border-radius: 3px 3px 2px 2px;
   background: #d7e0e8;
   overflow: hidden;
+}
+
+.chart-track.unlogged {
+  background: repeating-linear-gradient(135deg, #e3e9ee 0 4px, #f4f7f9 4px 8px);
 }
 
 .chart-fill {
@@ -1166,6 +1241,7 @@ textarea {
 
 .editor {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
@@ -1198,33 +1274,6 @@ textarea {
   text-underline-offset: 3px;
 }
 
-.review-head,
-.composer {
-  display: grid;
-  gap: 10px;
-}
-
-.composer {
-  position: relative;
-  padding: 22px 18px 20px;
-  border-radius: 18px;
-  background:
-    linear-gradient(180deg, rgba(255, 252, 247, 0.96) 0%, rgba(247, 249, 251, 0.94) 100%);
-  border: 1px solid #d3c4ae;
-  box-shadow:
-    0 18px 40px -28px rgba(46, 32, 16, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.8);
-}
-
-.composer::before {
-  content: '';
-  position: absolute;
-  inset: 10px auto 10px 0;
-  width: 3px;
-  background: var(--protein);
-  border-radius: 0 2px 2px 0;
-}
-
 .composer-kicker {
   margin: 0;
   font-size: 0.72rem;
@@ -1234,51 +1283,9 @@ textarea {
   color: var(--protein);
 }
 
-.composer h1,
-.review-head h1 {
-  max-width: 16ch;
-}
-
-.plate-note textarea {
-  min-height: 120px;
-  background: #fffdf8;
-  border-color: #d8c9b4;
-}
-
 .method-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
   gap: 8px;
-}
-
-.saved-shelf {
-  display: grid;
-  gap: 10px;
-  padding: 14px 14px 12px;
-  border-radius: 14px;
-  background:
-    linear-gradient(180deg, rgba(213, 236, 234, 0.55) 0%, rgba(255, 252, 247, 0.72) 100%);
-  border: 1px solid #b7d4d1;
-  animation: rise 420ms ease both;
-}
-
-.saved-shelf-head {
-  display: grid;
-  gap: 4px;
-}
-
-.saved-shelf .composer-kicker {
-  color: var(--protein);
-}
-
-.foods-shelf {
-  background:
-    linear-gradient(180deg, rgba(220, 227, 242, 0.62) 0%, rgba(255, 252, 247, 0.72) 100%);
-  border-color: #c3cbe0;
-}
-
-.foods-shelf .composer-kicker {
-  color: var(--fiber);
 }
 
 .lookup-group {
@@ -1295,7 +1302,7 @@ textarea {
   text-transform: uppercase;
 }
 
-.saved-picker {
+.reuse {
   display: grid;
   gap: 10px;
 }
@@ -1331,8 +1338,9 @@ textarea {
   display: grid;
   justify-items: center;
   gap: 4px;
-  min-height: 92px;
-  padding: 12px 8px 10px;
+  align-content: center;
+  min-height: 76px;
+  padding: 10px 4px;
   border-radius: 12px;
   border: 1px dashed #b7c4ce;
   background: rgba(255, 255, 255, 0.55);
@@ -1347,15 +1355,8 @@ textarea {
 }
 
 .method-tile strong {
-  font-size: 0.86rem;
+  font-size: 0.8rem;
   font-weight: 600;
-}
-
-.method-tile span {
-  font-size: 0.68rem;
-  color: var(--muted);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
 }
 
 .method-tile.on {
@@ -1386,11 +1387,6 @@ textarea {
   margin: 0;
   color: var(--muted);
   font-size: 0.88rem;
-}
-
-.capture-actions {
-  display: grid;
-  gap: 10px;
 }
 
 .continue-banner {
@@ -1425,7 +1421,6 @@ textarea {
   white-space: nowrap;
 }
 
-.when-fold,
 .extras {
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -1433,7 +1428,6 @@ textarea {
   padding: 4px 12px 4px;
 }
 
-.when-fold summary,
 .extras summary {
   display: flex;
   align-items: center;
@@ -1445,17 +1439,14 @@ textarea {
   font-size: 0.9rem;
 }
 
-.when-fold summary::-webkit-details-marker,
 .extras summary::-webkit-details-marker {
   display: none;
 }
 
-.when-fold[open],
 .extras[open] {
   padding-bottom: 12px;
 }
 
-.when-fold .when,
 .extras .item-grid {
   margin-top: 8px;
 }
@@ -1464,7 +1455,6 @@ textarea {
   font-weight: 600;
 }
 
-.composer,
 .method-tile,
 .continue-banner {
   animation: rise 420ms ease both;

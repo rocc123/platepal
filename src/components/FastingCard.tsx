@@ -1,6 +1,5 @@
 import { DateTime } from 'luxon'
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { DayRhythmBar } from './DayRhythmBar'
 import { formatClockOnDay, formatTime } from '../lib/dates'
 import {
@@ -27,7 +26,6 @@ type FastingCardProps = {
   firstMeal: Meal | null
   meals: Meal[]
   dayKey: string
-  addHref: string
 }
 
 function periodLabel(meal: Meal): string {
@@ -64,7 +62,6 @@ export function FastingCard({
   firstMeal,
   meals,
   dayKey,
-  addHref,
 }: FastingCardProps) {
   const [nowMs, setNowMs] = useState(() => Date.now())
 
@@ -102,16 +99,12 @@ export function FastingCard({
     const status = currentFasting(lastMeal, now)
     if (status.kind === 'none') {
       return (
-        <section className="card last-ate fasting-card fasting-empty">
+        <section className="card last-ate fasting-card">
           <p className="composer-kicker">Fasting</p>
           <p className="last-ate-label">Enter your last meal</p>
           <p className="muted">
-            The clock starts when that meal ends. Add what you last ate — even if it was yesterday —
-            and we’ll count from there.
+            Add what you last ate, even if it was yesterday, and the clock starts from there.
           </p>
-          <Link className="btn linkish" to={addHref}>
-            Add last meal
-          </Link>
           {bar}
         </section>
       )
@@ -119,16 +112,12 @@ export function FastingCard({
 
     if (status.kind === 'gap') {
       return (
-        <section className="card last-ate fasting-card fasting-empty">
+        <section className="card last-ate fasting-card">
           <p className="composer-kicker">Fasting</p>
           <p className="last-ate-label">Welcome back</p>
           <p className="muted">
-            Your last logged meal was {formatClockOnDay(mealStartedAt(status.meal), now)}, so the clock is paused.
-            Add what you last ate and we’ll count from there. The days in between won’t count as fasting.
+            The clock is paused. Your last logged meal was {formatClockOnDay(mealStartedAt(status.meal), now)}.
           </p>
-          <Link className="btn linkish" to={addHref}>
-            Add last meal
-          </Link>
           {bar}
         </section>
       )

@@ -93,6 +93,11 @@ export function parseLocalDayKey(value: string | null, zone = appZone()): Date |
   return parsed.isValid ? parsed.toJSDate() : null
 }
 
+/** Today's screen open on that day. The plain address always means today. */
+export function dayPath(dayKey: string | null): string {
+  return dayKey && dayKey !== localDayKey(new Date()) ? `/?d=${dayKey}` : '/'
+}
+
 export function weekdayShort(date: Date, zone = appZone()): string {
   return DateTime.fromJSDate(date).setZone(zone).toFormat('ccc')
 }
