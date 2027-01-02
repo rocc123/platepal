@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useUser } from '../components/AuthGate'
 import { fetchActivities, fetchWeeklyPlan, saveWeeklyPlan } from '../lib/workoutStore'
-import { WEEKDAY_LABELS } from '../lib/workouts'
+import { addableActivities, WEEKDAY_LABELS } from '../lib/workouts'
 import type { Activity, WeeklyPlanSlot } from '../lib/types'
 
 type DraftSlot = Pick<WeeklyPlanSlot, 'id' | 'weekday' | 'activity_id' | 'sort_order'>
@@ -101,6 +101,7 @@ export function WeeklyPlanPage() {
       ) : null}
       {storedSlots && WEEKDAY_LABELS.map((label, weekday) => {
         const daySlots = slots.filter((slot) => slot.weekday === weekday)
+        const addable = addableActivities(activities, slots, weekday)
         return (
           <section className="card page" key={label}>
             <strong>{label}</strong>
@@ -118,7 +119,7 @@ export function WeeklyPlanPage() {
                 </div>
               )
             })}
-            {pickable.length ? (
+            {addable.length ? (
               <label className="field">
                 <span>Add activity</span>
                 <select
@@ -130,7 +131,7 @@ export function WeeklyPlanPage() {
                   }}
                 >
                   <option value="">Choose</option>
-                  {pickable.map((activity) => (
+                  {addable.map((activity) => (
                     <option key={activity.id} value={activity.id}>
                       {activity.name}
                     </option>

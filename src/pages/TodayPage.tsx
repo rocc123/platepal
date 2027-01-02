@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { ExerciseLine } from '../components/ExerciseLine'
 import { FastingCard } from '../components/FastingCard'
 import { GoalBar } from '../components/GoalBar'
 import { MealCard } from '../components/MealCard'
@@ -134,6 +135,8 @@ export function TodayPage() {
           />
         </section>
       ) : null}
+
+      <ExerciseLine userId={user.id} dayKey={dayKey} />
 
       <Link className="btn linkish" to={addHref}>
         Add meal

@@ -27,13 +27,13 @@ import {
   logsOnDay,
   parseDurationMinutes,
   categoryLabel,
-  missedPlannedItems,
-  outcomeLabel,
+  formatDoneVsPlanned,
+  loggedMinutes,
+  plannedMinutes,
   scheduleScore,
   slotOutcome,
   slotsForDay,
   startOfTrainingWeek,
-  totalsByCategory,
   weekPlanStatus,
   workoutDayKey,
 } from '../lib/workouts'
@@ -45,8 +45,6 @@ export function TrainPage() {
   const [activities, setActivities] = useState<Activity[]>([])
   const [slots, setSlots] = useState<WeeklyPlanSlot[]>([])
   const [logs, setLogs] = useState<ActivityLog[]>([])
-  /** The last 7 days from today, whichever week is on screen. */
-  const [recentLogs, setRecentLogs] = useState<ActivityLog[]>([])
   const latestLoad = useRef(0)
   const [minutes, setMinutes] = useState<Record<string, string>>({})
   const [extraActivityId, setExtraActivityId] = useState('')
@@ -72,18 +70,16 @@ export function TrainPage() {
 
   async function reload() {
     const loadId = ++latestLoad.current
-    const [nextActivities, nextSlots, nextLogs, nextRecentLogs] = await Promise.all([
+    const [nextActivities, nextSlots, nextLogs] = await Promise.all([
       fetchActivities(user.id),
       fetchWeeklyPlan(user.id),
       fetchLogsForRange(user.id, startOfLocalDay(weekStart), startOfNextLocalDay(addDays(weekStart, 6))),
-      fetchLogsForRange(user.id, startOfLocalDay(addDays(new Date(), -6)), startOfNextLocalDay(new Date())),
     ])
     // A slower load for a week we already left must not replace this one.
     if (loadId !== latestLoad.current) return
     setActivities(nextActivities)
     setSlots(nextSlots)
     setLogs(nextLogs)
-    setRecentLogs(nextRecentLogs)
   }
 
   useEffect(() => {
@@ -109,7 +105,7 @@ export function TrainPage() {
   const pickable = activities.filter((activity) => activity.archived_at == null)
   const activityById = useMemo(() => new Map(activities.map((row) => [row.id, row])), [activities])
   const week = weekPlanStatus(slots, logs, weekStart, undefined, todayKey)
-  const score = scheduleScore(week, todayKey)
+  const score = scheduleScore(week)
   const daySlots = slotsForDay(slots, dayKey)
   const dayLogs = logsOnDay(logs, dayKey)
   const plannedIds = new Set(daySlots.map((slot) => slot.activity_id))
@@ -122,13 +118,21 @@ export function TrainPage() {
     const key = workoutDayKey(log.performed_at, log.tz_name)
     return key >= weekStartKey && key <= weekEndKey
   })
-  const weekTotals = totalsByCategory(weekLogs, activities)
-  const recentMisses = missedPlannedItems(slots, recentLogs, addDays(new Date(), -6), 7, todayKey)
+  const weekPlanned = plannedMinutes(
+    week.flatMap((item) => item.slots),
+    activities,
+  )
 
   const extraDefault = activityById.get(extraActivityId)?.default_duration_minutes
   const extraMinutes = extraDraft ?? (extraDefault == null ? '' : String(extraDefault))
 
   const draftKey = (activityId: string) => `${dayKey}:${activityId}`
+
+  function sessionMinutes(log: ActivityLog | null, activity: Activity): string {
+    const done = log?.duration_minutes ?? 0
+    const planned = activity.default_duration_minutes
+    return planned == null || planned === done ? `${done} min` : `${done} of ${planned} min`
+  }
 
   function clearDraft(activityId: string) {
     setMinutes(({ [draftKey(activityId)]: _cleared, ...rest }) => rest)
@@ -139,6 +143,11 @@ export function TrainPage() {
     if (draft != null) return draft
     if (log) return String(log.duration_minutes)
     return activity.default_duration_minutes == null ? '' : String(activity.default_duration_minutes)
+  }
+
+  // Shown straight from the saved row. A refetch that failed here would leave Done on screen to be tapped twice.
+  function putLog(log: ActivityLog) {
+    setLogs((current) => [...current.filter((row) => row.id !== log.id), log])
   }
 
   /** Updates `existing`, or logs a new session when it is null. Resolves true once saved. */
@@ -152,15 +161,15 @@ export function TrainPage() {
       setError('Enter how many minutes.')
       return false
     }
-    let saved = false
     setBusyId(activity.id)
     setError(null)
     try {
       if (existing) {
         await updateLog(existing.id, user.id, { duration_minutes: duration, notes: existing.notes })
+        putLog({ ...existing, duration_minutes: duration })
       } else {
         const stamp = zoneStamp(defaultWhenForDay(day))
-        await createLog(user.id, {
+        const created = await createLog(user.id, {
           activity_id: activity.id,
           performed_at: stamp.eaten_at,
           tz_name: stamp.tz_name,
@@ -168,16 +177,15 @@ export function TrainPage() {
           duration_minutes: duration,
           notes: null,
         })
+        putLog(created)
       }
-      saved = true
-      await reload()
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save that activity.')
+      return false
     } finally {
       setBusyId(null)
     }
-    // Still true if only the refresh failed, so a retry does not log the session twice.
-    return saved
   }
 
   async function markDone(activity: Activity, existing: ActivityLog | null) {
@@ -189,8 +197,8 @@ export function TrainPage() {
     setError(null)
     try {
       await deleteLog(log.id, user.id)
+      setLogs((current) => current.filter((row) => row.id !== log.id))
       clearDraft(log.activity_id)
-      await reload()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not undo that activity.')
     } finally {
@@ -226,9 +234,6 @@ export function TrainPage() {
     <div className="page">
       <div className="top">
         <h1>Train</h1>
-        <Link className="text-back" to="/train/plan">
-          Edit schedule
-        </Link>
       </div>
       <div className="date-nav">
         <button type="button" className="icon-btn" onClick={() => goTo(addDays(day, -1))} aria-label="Previous day">
@@ -257,7 +262,7 @@ export function TrainPage() {
             </Link>
           </div>
           <p className="lede">
-            {score.done} done this week · {recentMisses.length} missed in the last 7 days · {score.remaining} still open
+            {formatDoneVsPlanned(loggedMinutes(weekLogs), weekPlanned)} · {score.missed} missed
           </p>
         </section>
       ) : null}
@@ -320,7 +325,7 @@ export function TrainPage() {
                         <span className={outcome === 'missed' ? 'missed-label' : 'muted'}>
                           {categoryLabel(activity.category)}
                           {done
-                            ? ` · Done · ${log?.duration_minutes} min`
+                            ? ` · Done · ${sessionMinutes(log, activity)}`
                             : outcome === 'missed'
                               ? ' · Missed'
                               : outcome === 'upcoming'
@@ -435,69 +440,7 @@ export function TrainPage() {
               </button>
             </section>
           )}
-
-          {recentMisses.length ? (
-            <section className="card page">
-              <span className="goal-label missed-label">Missed</span>
-              {recentMisses.map((item) => (
-                <button
-                  key={`${item.dayKey}-${item.activityId}`}
-                  type="button"
-                  className="miss-row"
-                  onClick={() => goTo(item.date)}
-                >
-                  <strong>{activityById.get(item.activityId)?.name ?? 'Activity'}</strong>
-                  <span>{formatDayLabel(item.date)}</span>
-                </button>
-              ))}
-            </section>
-          ) : null}
-
-          <section className="card page">
-            <div className="goal-head">
-              <span className="goal-label">Week schedule</span>
-              <Link className="text-back" to="/train/plan">
-                Edit schedule
-              </Link>
-            </div>
-            <div className="week-board">
-              {week.map((item) => (
-                <button
-                  key={item.dayKey}
-                  type="button"
-                  className={`week-board-day${item.dayKey === dayKey ? ' on' : ''}${item.missedCount ? ' missed' : ''}`}
-                  onClick={() => goTo(item.date)}
-                >
-                  <span className="week-board-label">
-                    {item.weekdayLabel}
-                    {item.slots.length ? ` · ${item.doneCount}/${item.slots.length}` : ''}
-                  </span>
-                  {item.slots.length === 0 ? (
-                    <span className="muted">Rest</span>
-                  ) : (
-                    item.slots.map((slot) => {
-                      const activity = activityById.get(slot.activity_id)
-                      const dayLogsForItem = logsOnDay(logs, item.dayKey)
-                      const done = isSlotDone(slot, dayLogsForItem)
-                      const outcome = slotOutcome(done, item.dayKey, todayKey)
-                      return (
-                        <span key={slot.id} className={`week-board-item ${outcome}`}>
-                          {activity?.name ?? 'Activity'} · {outcomeLabel(outcome)}
-                        </span>
-                      )
-                    })
-                  )}
-                </button>
-              ))}
-            </div>
-          </section>
         </>
-      ) : null}
-
-      {ready && activities.length > 0 ? (
-        <p className="lede">
-          Strength {Math.round(weekTotals.strengthMinutes)} min · Aerobic {Math.round(weekTotals.aerobicMinutes)} min
-        </p>
       ) : null}
 
       <div className="train-links">

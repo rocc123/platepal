@@ -31,7 +31,7 @@ VITE_SUPABASE_URL=
 VITE_SUPABASE_ANON_KEY=
 ```
 
-2. In the Supabase project, run `supabase/migrations/0001_init.sql`, then `0002_lookups_and_timezone.sql`, then `0003_meal_duration.sql`, then `0004_portion_units.sql`, then `0005_meal_name.sql`, then `0006_workouts.sql`, then `0007_training_history.sql`, then `0008_security.sql`.
+2. In the Supabase project, run `supabase/migrations/0001_init.sql`, then `0002_lookups_and_timezone.sql`, then `0003_meal_duration.sql`, then `0004_portion_units.sql`, then `0005_meal_name.sql`, then `0006_training.sql`.
 3. Turn on email OTP. **Confirm email** should be off — the code is the confirmation. The app must send `emailRedirectTo` (it uses `/login`) or Supabase does not send mail. The Magic Link and Confirm signup templates must use `{{ .Token }}` (a code), not `{{ .ConfirmationURL }}` (a link). Home screen apps cannot sign in from an email link. Add the Vite origin, `/login`, and the production host to Site URL + Redirect URLs. Outlook and Hotmail often put the default Supabase mailer in Junk — custom SMTP helps if codes never arrive.
 4. Deploy the `analyze` Edge Function and set secrets:
 
@@ -41,7 +41,7 @@ supabase secrets set GEMINI_API_KEY=...
 supabase secrets set GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
-Analyze is limited to 50 calls per account and 200 for the whole app each day. The limits are in `take_analyze_quota()` in `0008_security.sql`, which must be run before the function is deployed.
+Analyze is limited to 50 calls per account and 200 for the whole app each day. The limits are in `take_analyze_quota()` in `0006_training.sql`, which must be run before the function is deployed.
 
 The Gemini key never ships to the browser. Photos are resized on the device and are not stored.
 
@@ -72,7 +72,7 @@ Or do it from an existing clone:
 1. Import [github.com/rocc123/platepal](https://github.com/rocc123/platepal) at [vercel.com/new](https://vercel.com/new). Framework **Vite**, build `npm run build`, output `dist`.
 2. In the Vercel project: **Storage → Create Database → Supabase** (or `npx vercel integration add supabase` after `npx vercel link`).
 3. Marketplace syncs `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The Vite build maps those onto the client automatically. Redeploy after the database is connected — Vite bakes public keys in at **build** time.
-4. Open **Supabase Studio** from the Vercel Storage page. In the SQL Editor, run `supabase/migrations/0001_init.sql`, then `0002_lookups_and_timezone.sql`, then `0003_meal_duration.sql`, then `0004_portion_units.sql`, then `0005_meal_name.sql`, then `0006_workouts.sql`, then `0007_training_history.sql`, then `0008_security.sql`.
+4. Open **Supabase Studio** from the Vercel Storage page. In the SQL Editor, run `supabase/migrations/0001_init.sql`, then `0002_lookups_and_timezone.sql`, then `0003_meal_duration.sql`, then `0004_portion_units.sql`, then `0005_meal_name.sql`, then `0006_training.sql`.
 5. **Authentication → Providers → Email**: leave magic link / OTP on. Turn **Confirm email** off so the first email is the code, not a confirm-then-code dance. Users created while Confirm email was on stay unconfirmed — Confirm or Delete them under **Authentication → Users** or they cannot finish sign-in.
 6. **Authentication → Email Templates → Magic Link** and **Confirm signup**: use `{{ .Token }}` only. Do not include `{{ .ConfirmationURL }}`. The app still sends a redirect URL so Supabase will mail the message; the template is what makes it a typed code. Email links open in the browser and will not sign the installed PWA in. The live templates are in `supabase/templates/`.
 7. **Authentication → URL Configuration**:

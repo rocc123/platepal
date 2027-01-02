@@ -3,7 +3,15 @@ import { Link } from 'react-router-dom'
 import { useUser } from '../components/AuthGate'
 import { addDays, formatShortDate, localDayKey, startOfLocalDay, startOfNextLocalDay, weekdayShort } from '../lib/dates'
 import { fetchActivities, fetchLogsForRange, fetchWeeklyPlan } from '../lib/workoutStore'
-import { dailyCategoryMinutes, missedPlannedItems, totalsByCategory } from '../lib/workouts'
+import {
+  dailyCategoryMinutes,
+  formatDoneVsPlanned,
+  loggedMinutes,
+  missedPlannedItems,
+  plannedMinutes,
+  slotsForDay,
+  totalsByCategory,
+} from '../lib/workouts'
 import type { Activity, ActivityLog, WeeklyPlanSlot } from '../lib/types'
 
 type RangeDays = 7 | 14 | 30
@@ -95,6 +103,10 @@ export function TrainReportsPage() {
     () => dailyCategoryMinutes(logs, activities, start, range),
     [logs, activities, start, range],
   )
+  const planned = plannedMinutes(
+    points.flatMap((point) => slotsForDay(slots, point.dayKey)),
+    activities,
+  )
   const strengthDays = points.filter((point) => point.strengthMinutes > 0).length
   const aerobicDays = points.filter((point) => point.aerobicMinutes > 0).length
   const todayKey = localDayKey(new Date())
@@ -131,11 +143,7 @@ export function TrainReportsPage() {
       {!loading && !error ? (
         <>
           <p className="lede">
-            Strength {Math.round(totals.strengthMinutes)} min across {totals.strengthSessions} sessions
-            {' · '}
-            Aerobic {Math.round(totals.aerobicMinutes)} min across {totals.aerobicSessions} sessions
-            {' · '}
-            {missed.length} missed
+            {formatDoneVsPlanned(loggedMinutes(logs), planned)} · {missed.length} missed
           </p>
           <section className="card goal-stack">
             <div className="other-macros other-macros-two">

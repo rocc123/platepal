@@ -109,13 +109,6 @@ export function slotOutcome(done: boolean, dayKey: string, todayKey: string): Sl
   return 'due'
 }
 
-export function outcomeLabel(outcome: SlotOutcome): string {
-  if (outcome === 'done') return 'Done'
-  if (outcome === 'missed') return 'Missed'
-  if (outcome === 'upcoming') return 'Upcoming'
-  return 'Due today'
-}
-
 export function weekPlanStatus(
   slots: WeeklyPlanSlot[],
   logs: ActivityLog[],
@@ -145,19 +138,17 @@ export type ScheduleScore = {
   planned: number
   done: number
   missed: number
-  remaining: number
 }
 
-export function scheduleScore(days: DayPlanStatus[], todayKey: string): ScheduleScore {
+export function scheduleScore(days: DayPlanStatus[]): ScheduleScore {
   return days.reduce<ScheduleScore>(
     (score, day) => {
       score.planned += day.slots.length
       score.done += day.doneCount
       score.missed += day.missedCount
-      if (day.dayKey >= todayKey) score.remaining += day.slots.length - day.doneCount
       return score
     },
-    { planned: 0, done: 0, missed: 0, remaining: 0 },
+    { planned: 0, done: 0, missed: 0 },
   )
 }
 
@@ -190,6 +181,31 @@ export function missedPlannedItems(
     }
   }
   return missed
+}
+
+/** An activity with no default length adds nothing, because there is no amount to compare with. */
+export function plannedMinutes(slots: WeeklyPlanSlot[], activities: Activity[]): number {
+  const defaults = new Map(activities.map((activity) => [activity.id, activity.default_duration_minutes ?? 0]))
+  return slots.reduce((total, slot) => total + (defaults.get(slot.activity_id) ?? 0), 0)
+}
+
+export function loggedMinutes(logs: ActivityLog[]): number {
+  return logs.reduce((total, log) => total + log.duration_minutes, 0)
+}
+
+export function formatDoneVsPlanned(done: number, planned: number): string {
+  if (planned > 0) return `${Math.round(done)} of ${Math.round(planned)} min planned`
+  return done > 0 ? `${Math.round(done)} min logged` : 'Nothing logged'
+}
+
+/** Activities that can still be added to a weekday. One log covers an activity, so each is planned once a day. */
+export function addableActivities(
+  activities: Activity[],
+  slots: Array<Pick<WeeklyPlanSlot, 'weekday' | 'activity_id'>>,
+  weekday: number,
+): Activity[] {
+  const planned = new Set(slots.filter((slot) => slot.weekday === weekday).map((slot) => slot.activity_id))
+  return activities.filter((activity) => activity.archived_at == null && !planned.has(activity.id))
 }
 
 export type CategoryTotals = {

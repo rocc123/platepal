@@ -2,9 +2,12 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { DateTime } from 'luxon'
 import {
+  addableActivities,
   applyPlanChange,
+  formatDoneVsPlanned,
   isSlotDone,
   parseDurationMinutes,
+  plannedMinutes,
   missedPlannedItems,
   scheduleScore,
   slotOutcome,
@@ -70,11 +73,10 @@ describe('weekPlanStatus', () => {
     assert.equal(week[0]?.missedCount, 1)
     assert.equal(isSlotDone(slots[0]!, logs), true)
     assert.equal(isSlotDone(slots[1]!, logs), false)
-    assert.deepEqual(scheduleScore(week, '2026-12-21'), {
+    assert.deepEqual(scheduleScore(week), {
       planned: 2,
       done: 1,
       missed: 1,
-      remaining: 0,
     })
   })
 })
@@ -204,5 +206,44 @@ describe('schedule history', () => {
 
   it('leaves another user’s slots alone', () => {
     assert.deepEqual(applyPlanChange([walk], 'u2', { removedIds: ['walk-mon'], added: [] }, '2026-12-28'), [walk])
+  })
+})
+
+describe('done against planned', () => {
+  const activity = (id: string, minutes: number | null, archivedAt: string | null = null): Activity => ({
+    id,
+    user_id: 'u1',
+    name: id,
+    category: 'aerobic',
+    default_duration_minutes: minutes,
+    created_at: '2026-12-01T00:00:00Z',
+    archived_at: archivedAt,
+  })
+  const slot = (activityId: string, weekday = 1): WeeklyPlanSlot => ({
+    id: `${activityId}-${weekday}`,
+    user_id: 'u1',
+    weekday,
+    activity_id: activityId,
+    sort_order: 0,
+    starts_on: '2026-12-01',
+    ends_on: null,
+  })
+
+  it('adds up default lengths, including archived activities, and skips those without one', () => {
+    const activities = [activity('walk', 40), activity('rope', 10, '2026-12-20T00:00:00Z'), activity('stretch', null)]
+    assert.equal(plannedMinutes([slot('walk'), slot('walk', 2), slot('rope'), slot('stretch')], activities), 90)
+  })
+
+  it('shows a short session as short of the plan', () => {
+    assert.equal(formatDoneVsPlanned(1, 40), '1 of 40 min planned')
+    assert.equal(formatDoneVsPlanned(25, 0), '25 min logged')
+    assert.equal(formatDoneVsPlanned(0, 0), 'Nothing logged')
+  })
+
+  it('offers an activity once per weekday and never when archived', () => {
+    const activities = [activity('walk', 40), activity('rope', 10), activity('old', 10, '2026-12-20T00:00:00Z')]
+    const offered = (weekday: number) => addableActivities(activities, [slot('walk')], weekday).map((row) => row.id)
+    assert.deepEqual(offered(1), ['rope'])
+    assert.deepEqual(offered(2), ['walk', 'rope'])
   })
 })
