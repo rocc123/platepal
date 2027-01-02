@@ -580,7 +580,7 @@ textarea {
   transform: translateX(-50%);
   width: min(480px, calc(100% - 24px));
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr 1fr;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
   padding: 6px;
   background: rgba(247, 249, 251, 0.92);
@@ -598,7 +598,7 @@ textarea {
   border-radius: 10px;
   color: var(--muted);
   font-weight: 600;
-  font-size: 0.72rem;
+  font-size: 0.64rem;
   letter-spacing: 0.01em;
 }
 
@@ -755,6 +755,12 @@ textarea {
 .period-toggle {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+
+.category-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
 
@@ -948,6 +954,11 @@ textarea {
   background: var(--protein);
 }
 
+.day-rhythm-track.untracked,
+.day-rhythm-swatch.untracked {
+  background: repeating-linear-gradient(135deg, #e3e9ee 0 4px, #f4f7f9 4px 8px);
+}
+
 .rhythm-chart {
   display: grid;
   gap: 7px;
@@ -1016,6 +1027,27 @@ textarea {
   font-size: 0.68rem;
   color: var(--muted);
   overflow: hidden;
+}
+
+.chart.dense {
+  gap: 2px;
+}
+
+/* Labels are wider than a bar, so let them run past it and end at its right edge. */
+.chart.dense .chart-col {
+  grid-template-rows: 120px 1.1em;
+  justify-items: end;
+}
+
+.chart.dense .chart-track {
+  width: 100%;
+}
+
+.chart.dense .chart-col span {
+  overflow: visible;
+  white-space: nowrap;
+  direction: rtl;
+  width: 0;
 }
 
 .chart-num {
@@ -1455,6 +1487,169 @@ textarea {
     opacity: 1;
     transform: none;
   }
+}
+
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding: 10px 8px;
+}
+
+.week-day {
+  min-height: 56px;
+  padding: 6px 2px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+}
+
+.week-day strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82rem;
+}
+
+.week-day.on {
+  background: var(--ink);
+  color: #f4f7fa;
+}
+
+.week-day.on strong {
+  color: #f4f7fa;
+}
+
+.week-day.done:not(.on) {
+  background: var(--protein-soft);
+}
+
+.week-day.missed:not(.on) {
+  background: #f8e4e5;
+}
+
+.week-day.missed:not(.on) strong {
+  color: var(--danger);
+}
+
+.check-row.missed strong,
+.missed-label {
+  color: var(--danger);
+}
+
+.missed-label {
+  display: block;
+  font-size: 0.86rem;
+}
+
+.plan-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.check-list {
+  display: grid;
+  gap: 10px;
+}
+
+.check-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5rem;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.check-row .btn,
+.check-actions {
+  grid-column: 1 / -1;
+}
+
+.check-actions {
+  grid-template-columns: 1fr 1fr;
+}
+
+.check-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.check-row.done strong {
+  color: var(--protein);
+}
+
+.check-row span {
+  display: block;
+}
+
+.check-mins {
+  display: grid;
+  gap: 4px;
+}
+
+.check-mins span {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.check-mins input {
+  min-height: 44px;
+  padding: 8px 10px;
+}
+
+.check-actions {
+  display: grid;
+  gap: 6px;
+}
+
+.check-actions .btn-secondary,
+.check-row .btn {
+  min-height: 44px;
+  padding: 0 12px;
+}
+
+.plan-row span {
+  display: block;
+}
+
+.train-day {
+  margin: 0;
+  flex: 1;
+  text-align: center;
+  font-family: var(--display);
+  font-size: 1.35rem;
+  font-weight: 560;
+}
+
+.exercise-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.train-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.train-links a {
+  color: var(--fiber);
+  font-weight: 600;
+  text-decoration: none;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
 }
 
 @media (prefers-reduced-motion: reduce) {

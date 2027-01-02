@@ -31,6 +31,15 @@ export function friendlyAuthError(message: string): string {
   return message
 }
 
+/**
+ * For errors read from the page address. Anyone can put text in a link, so only our own
+ * wording is ever shown.
+ */
+export function authErrorFromUrl(message: string): string {
+  const friendly = friendlyAuthError(message)
+  return friendly === message ? 'That sign-in link did not work. Request a code and enter it here.' : friendly
+}
+
 const leftoverUnconfirmedMessage =
   'This email started sign-in but never finished. Confirm or delete that user in Supabase Authentication → Users, then tap Email me a code again.'
 

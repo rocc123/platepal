@@ -19,6 +19,8 @@ type DayRhythmBarProps = {
   compact?: boolean
   linkMeals?: boolean
   fastStartedAt?: DateTime | null
+  /** No meals because none were logged, so the bar must not read as a fast. */
+  untracked?: boolean
 }
 
 function mealById(meals: Meal[], id: string): Meal | undefined {
@@ -42,12 +44,13 @@ export function DayRhythmTrack({
   now,
   compact = false,
   linkMeals = false,
+  untracked = false,
 }: DayRhythmBarProps) {
   const zone = meals[0]?.tz_name || appZone()
   const rhythm = dayRhythm(meals, dayKey, zone)
   const nowPct = now ? nowOnDayPct(now, dayKey, zone) : null
   return (
-    <div className={`day-rhythm-track${compact ? ' compact' : ''}`}>
+    <div className={`day-rhythm-track${compact ? ' compact' : ''}${untracked ? ' untracked' : ''}`}>
       {rhythm.eating.map((span) => {
         const title = spanTitle(span, meals)
         const style = {
@@ -85,6 +88,7 @@ export function DayRhythmBar({
   now,
   linkMeals = true,
   fastStartedAt,
+  untracked = false,
 }: DayRhythmBarProps) {
   const zone = meals[0]?.tz_name || appZone()
   const rhythm = dayRhythm(meals, dayKey, zone)
@@ -92,7 +96,7 @@ export function DayRhythmBar({
   const caption = formatDayRhythmCaption(rhythm, { fastStartedAt, now: now ?? viewedDay })
   return (
     <div className="day-rhythm">
-      <DayRhythmTrack meals={meals} dayKey={dayKey} now={now} linkMeals={linkMeals} />
+      <DayRhythmTrack meals={meals} dayKey={dayKey} now={now} linkMeals={linkMeals} untracked={untracked} />
       <div className="day-rhythm-axis" aria-hidden="true">
         {AXIS.map((label, index) => (
           <span key={`${label}-${index}`}>{label}</span>

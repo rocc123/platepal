@@ -2,13 +2,16 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { DateTime } from 'luxon'
 import {
+  currentFasting,
   dayRhythm,
   eatingSpansForDay,
   fastingDayNumber,
   fastingStartsLabel,
   formatDayRhythmCaption,
   isMultiDayFast,
+  isUntracked,
   nowOnDayPct,
+  overnightFastMinutes,
   placeOnWindow,
 } from './fasting.ts'
 import type { Meal } from './types.ts'
@@ -161,5 +164,32 @@ describe('nowOnDayPct', () => {
   it('is null on another day', () => {
     const now = DateTime.fromISO('2026-09-08T20:30', { zone })
     assert.equal(nowOnDayPct(now, '2026-09-07', zone), null)
+  })
+})
+
+describe('logging gaps', () => {
+  const last = meal('last', '2026-10-18T18:00', 15)
+  const back = meal('back', '2026-12-27T08:00', 15)
+  const at = (local: string) => DateTime.fromISO(local, { zone })
+
+  it('stops the clock instead of counting weeks away as a fast', () => {
+    assert.equal(currentFasting(last, at('2026-12-27T08:00')).kind, 'gap')
+  })
+
+  it('still counts a real multi-day fast', () => {
+    assert.equal(currentFasting(last, at('2026-10-22T18:00')).kind, 'fasting')
+    assert.equal(currentFasting(last, at('2026-10-23T18:15')).kind, 'fasting')
+    assert.equal(currentFasting(last, at('2026-10-23T18:16')).kind, 'gap')
+  })
+
+  it('leaves the gap out of fast lengths once meals resume', () => {
+    assert.equal(overnightFastMinutes(last, back), null)
+    assert.equal(overnightFastMinutes(back, meal('next', '2026-12-28T08:15', 15)), 24 * 60)
+  })
+
+  it('knows the first empty day of a gap was not a fast', () => {
+    assert.equal(isUntracked(last, back), true)
+    assert.equal(isUntracked(last, meal('soon', '2026-10-20T12:00', 15)), false)
+    assert.equal(isUntracked(null, back), true)
   })
 })

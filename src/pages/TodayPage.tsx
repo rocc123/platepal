@@ -1,40 +1,39 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { ExerciseLine } from '../components/ExerciseLine'
 import { FastingCard } from '../components/FastingCard'
 import { GoalBar } from '../components/GoalBar'
 import { MealCard } from '../components/MealCard'
 import { OtherMacros } from '../components/OtherMacros'
 import { useUser } from '../components/AuthGate'
-import { addDays, formatDayLabel, isSameLocalDay, localDayKey, parseLocalDayKey, startOfLocalDay } from '../lib/dates'
+import { addDays, formatDayLabel, isSameLocalDay, localDayKey, parseLocalDayKey, startOfLocalDay, startOfNextLocalDay } from '../lib/dates'
 import { firstMealOfDay } from '../lib/fasting'
-import { ensureProfile, fetchLatestMeal, fetchLatestMealBefore, fetchMealsForDay, loadLookups } from '../lib/supabase'
+import { ensureProfile, fetchFirstMealFrom, fetchLatestMeal, fetchLatestMealBefore, fetchMealsForDay, loadLookups } from '../lib/supabase'
 import { sumMeals } from '../lib/totals'
 import type { Meal, Profile } from '../lib/types'
 
 export function TodayPage() {
   const user = useUser()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [day, setDay] = useState(() => parseLocalDayKey(searchParams.get('d')) ?? new Date())
   const [profile, setProfile] = useState<Profile | null>(null)
   const [meals, setMeals] = useState<Meal[]>([])
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [lastMeal, setLastMeal] = useState<Meal | null>(null)
   const [previousMeal, setPreviousMeal] = useState<Meal | null>(null)
+  const [nextMeal, setNextMeal] = useState<Meal | null>(null)
+
+  // The URL is the only record of the open day, so the Today tab (no ?d=) always lands on today.
+  const dayKey = localDayKey(parseLocalDayKey(searchParams.get('d')) ?? new Date())
+  const day = useMemo(() => parseLocalDayKey(dayKey) ?? new Date(), [dayKey])
 
   const viewingToday = isSameLocalDay(day, new Date())
-  const addHref = viewingToday ? '/add' : `/add?d=${localDayKey(day)}`
+  const addHref = viewingToday ? '/add' : `/add?d=${dayKey}`
 
   function goTo(next: Date) {
-    setDay(next)
     if (isSameLocalDay(next, new Date())) setSearchParams({})
     else setSearchParams({ d: localDayKey(next) })
   }
-
-  useEffect(() => {
-    const fromUrl = parseLocalDayKey(searchParams.get('d'))
-    if (fromUrl && !isSameLocalDay(fromUrl, day)) setDay(fromUrl)
-  }, [searchParams, day])
 
   useEffect(() => {
     let active = true
@@ -45,14 +44,16 @@ export function TodayPage() {
       fetchMealsForDay(user.id, day),
       viewingToday ? fetchLatestMeal(user.id) : Promise.resolve(null),
       fetchLatestMealBefore(user.id, dayStartIso),
+      viewingToday ? Promise.resolve(null) : fetchFirstMealFrom(user.id, startOfNextLocalDay(day).toISOString()),
       loadLookups(),
     ])
-      .then(([nextProfile, nextMeals, latest, previous]) => {
+      .then(([nextProfile, nextMeals, latest, previous, next]) => {
         if (!active) return
         setProfile(nextProfile)
         setMeals(nextMeals)
         setLastMeal(latest)
         setPreviousMeal(previous)
+        setNextMeal(next)
         setError(null)
       })
       .catch((err: unknown) => {
@@ -68,7 +69,7 @@ export function TodayPage() {
   }, [user, day, viewingToday])
 
   const totals = sumMeals(meals)
-  const firstMeal = useMemo(() => firstMealOfDay(meals, localDayKey(day)), [meals, day])
+  const firstMeal = useMemo(() => firstMealOfDay(meals, dayKey), [meals, dayKey])
 
   return (
     <div className="page">
@@ -95,9 +96,10 @@ export function TodayPage() {
           viewingToday={viewingToday}
           lastMeal={lastMeal}
           previousMeal={previousMeal}
+          nextMeal={nextMeal}
           firstMeal={firstMeal}
           meals={meals}
-          dayKey={localDayKey(day)}
+          dayKey={dayKey}
           addHref={addHref}
         />
       ) : null}
@@ -133,6 +135,8 @@ export function TodayPage() {
           />
         </section>
       ) : null}
+
+      <ExerciseLine userId={user.id} dayKey={dayKey} />
 
       <Link className="btn linkish" to={addHref}>
         Add meal

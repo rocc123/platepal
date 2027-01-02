@@ -115,3 +115,40 @@ export type AnalyzeRequest = {
   imageBase64?: string
   mimeType?: string
 }
+
+export type ActivityCategory = 'strength' | 'aerobic'
+
+export type Activity = {
+  id: string
+  user_id: string
+  name: string
+  category: ActivityCategory
+  default_duration_minutes: number | null
+  created_at: string
+  /** Set when the activity is retired. Its logs still count in reports. */
+  archived_at: string | null
+}
+
+export type WeeklyPlanSlot = {
+  id: string
+  user_id: string
+  weekday: number
+  activity_id: string
+  sort_order: number
+  /** First local day this slot counts, yyyy-MM-dd. */
+  starts_on: string
+  /** First local day it no longer counts, or null while it is current. */
+  ends_on: string | null
+}
+
+export type ActivityLog = {
+  id: string
+  user_id: string
+  activity_id: string
+  performed_at: string
+  tz_name: string
+  tz_offset_minutes: number
+  duration_minutes: number
+  notes: string | null
+  created_at: string
+}

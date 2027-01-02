@@ -1,8 +1,8 @@
 import { DateTime } from 'luxon'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { appZone, localDayKey, weekdayShort } from '../lib/dates'
-import { dayRhythm } from '../lib/fasting'
+import { appZone, localDayKey, startOfLocalDay, weekdayShort } from '../lib/dates'
+import { dayRhythm, isUntracked, lastMealBefore } from '../lib/fasting'
 import type { Meal } from '../lib/types'
 import { DayRhythmTrack } from './DayRhythmBar'
 
@@ -24,6 +24,14 @@ export function FastingChart({ points, meals }: { points: FastingChartPoint[]; m
 
   const now = DateTime.fromMillis(nowMs)
 
+  function untrackedDay(date: Date): boolean {
+    const dayStart = startOfLocalDay(date).toISOString()
+    const next = meals
+      .filter((meal) => meal.eaten_at >= dayStart)
+      .sort((a, b) => a.eaten_at.localeCompare(b.eaten_at))[0]
+    return isUntracked(lastMealBefore(meals, dayStart), next ?? null, now)
+  }
+
   return (
     <section className="card chart-card fasting-chart-card">
       <div className="goal-head">
@@ -43,9 +51,10 @@ export function FastingChart({ points, meals }: { points: FastingChartPoint[]; m
         {points.map((point) => {
           const zone = meals[0]?.tz_name || appZone()
           const rhythm = dayRhythm(meals, point.key, zone)
+          const untracked = rhythm.mealCount === 0 && untrackedDay(point.date)
           const label =
             rhythm.mealCount === 0
-              ? `${weekdayShort(point.date)} · no meals`
+              ? `${weekdayShort(point.date)} · ${untracked ? 'not logged' : 'no meals'}`
               : `${weekdayShort(point.date)} · ${rhythm.mealCount} ${
                   rhythm.mealCount === 1 ? 'meal' : 'meals'
                 } · ${rhythm.mealStarts.map((start) => start.toFormat('t')).join(', ')}`
@@ -57,6 +66,7 @@ export function FastingChart({ points, meals }: { points: FastingChartPoint[]; m
                 dayKey={point.key}
                 now={point.key === todayKey ? now : undefined}
                 compact
+                untracked={untracked}
               />
               <span className="chart-num">{rhythm.mealCount === 0 ? '–' : rhythm.mealCount}</span>
             </Link>
@@ -71,6 +81,10 @@ export function FastingChart({ points, meals }: { points: FastingChartPoint[]; m
         <span>
           <i className="day-rhythm-swatch fast" />
           Fasting
+        </span>
+        <span>
+          <i className="day-rhythm-swatch untracked" />
+          Not logged
         </span>
       </p>
     </section>

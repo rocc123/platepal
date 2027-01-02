@@ -4,15 +4,25 @@ import { AuthGate } from './components/AuthGate'
 import { AddMealPage } from './pages/AddMealPage'
 import { EditMealPage } from './pages/EditMealPage'
 import { EditSavedMealPage } from './pages/EditSavedMealPage'
+import { ActivitiesPage, ActivityEditorPage } from './pages/ActivitiesPage'
 import { LoginPage } from './pages/LoginPage'
 import { ChartsPage } from './pages/ChartsPage'
 import { SavedMealsPage } from './pages/SavedMealsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { TodayPage } from './pages/TodayPage'
+import { TrainPage } from './pages/TrainPage'
+import { TrainReportsPage } from './pages/TrainReportsPage'
+import { WeeklyPlanPage } from './pages/WeeklyPlanPage'
+
+function hideAppNav(pathname: string): boolean {
+  if (pathname === '/add' || pathname.startsWith('/meals/') || pathname.startsWith('/saved/')) return true
+  if (pathname.startsWith('/train/activities/')) return true
+  return false
+}
 
 function Shell() {
   const location = useLocation()
-  const hideNav = location.pathname === '/add' || location.pathname.startsWith('/meals/') || location.pathname.startsWith('/saved/')
+  const hideNav = hideAppNav(location.pathname)
 
   return (
     <>
@@ -27,6 +37,12 @@ function Shell() {
                   <path d="M8 6h8" strokeLinecap="round" />
                 </svg>
                 Today
+              </NavLink>
+              <NavLink to="/train" className={({ isActive }) => (isActive ? 'active' : '')}>
+                <svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <path d="M7 9v6M17 9v6M4 12h3M17 12h3M7 12h10" strokeLinecap="round" />
+                </svg>
+                Train
               </NavLink>
               <NavLink to="/charts" className={({ isActive }) => (isActive ? 'active' : '')}>
                 <svg className="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -74,6 +90,11 @@ export default function App() {
           <Route path="/saved" element={<SavedMealsPage />} />
           <Route path="/saved/:id" element={<EditSavedMealPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/train" element={<TrainPage />} />
+          <Route path="/train/activities" element={<ActivitiesPage />} />
+          <Route path="/train/activities/:id" element={<ActivityEditorPage />} />
+          <Route path="/train/plan" element={<WeeklyPlanPage />} />
+          <Route path="/train/reports" element={<TrainReportsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

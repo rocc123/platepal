@@ -7,9 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "node --experimental-strip-types --experimental-transform-types --test src/lib/*.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/*.test.ts",
     "preview": "vite preview",
-    "check:env": "node --experimental-strip-types --experimental-transform-types scripts/check-supabase-env.ts"
+    "check:env": "node --experimental-strip-types scripts/check-supabase-env.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.115.0",
