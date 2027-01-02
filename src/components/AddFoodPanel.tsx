@@ -18,7 +18,7 @@ export function AddFoodPanel({
   onClose: () => void
 }) {
   const user = useUser()
-  const { foods: previousFoods, loading: previousLoading } = usePreviousFoods(user.id)
+  const previousFoods = usePreviousFoods(user.id)
   const [helper, setHelper] = useState<Helper | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -70,25 +70,10 @@ export function AddFoodPanel({
 
   return (
     <div className="add-food-panel">
-      <p className="helper-copy">
-        Add another food the same way as the first — a previous item, photo, lookup, barcode, or a
-        blank row. A composed dish can stay one food.
-      </p>
-      {previousLoading || previousFoods.length ? (
-        <PreviousFoodPicker
-          foods={previousFoods}
-          loading={previousLoading}
-          onPick={(item) => onAdd([item])}
-        />
-      ) : null}
-      <MethodRow helper={helper} fileAdded={Boolean(file)} onToggle={toggleHelper} />
+      <MethodRow methods={['photo', 'search', 'barcode']} helper={helper} onPick={toggleHelper} />
 
       {helper === 'photo' ? (
         <div className="helper-panel nested">
-          <p className="helper-copy">
-            A plated side or a recipe card both work. Take a photo or upload one from your phone.
-            We add whatever we find; you can still edit the numbers.
-          </p>
           <PhotoPicker previewUrl={previewUrl} onPick={pickFile} onClear={clearFile} />
           <button
             type="button"
@@ -103,9 +88,8 @@ export function AddFoodPanel({
 
       {helper === 'search' ? (
         <div className="helper-panel nested">
-          <p className="helper-copy">Pick a USDA food and we add it to this meal.</p>
           <FoodSearch
-            label="Search USDA"
+            label="Search your foods or USDA"
             previousFoods={previousFoods}
             onPick={(item) => {
               onAdd([item])
@@ -116,10 +100,6 @@ export function AddFoodPanel({
 
       {helper === 'barcode' ? (
         <div className="helper-panel nested">
-          <p className="helper-copy">
-            Scan with the camera, upload a barcode photo from your phone, or type the number. Check the serving
-            before you save.
-          </p>
           <BarcodePicker
             onPick={(item) => {
               onAdd([item])
@@ -129,6 +109,8 @@ export function AddFoodPanel({
       ) : null}
 
       {error ? <p className="error">{error}</p> : null}
+
+      <PreviousFoodPicker foods={previousFoods} onPick={(item) => onAdd([item])} />
 
       <div className="row-actions two">
         <button

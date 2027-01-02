@@ -24,6 +24,7 @@ import {
   parseQuantity,
   setItemGrams,
   setItemMeasure,
+  setItemNutrition,
   setItemQuantity,
 } from './portions.ts'
 import type { MealItem } from './types.ts'
@@ -151,6 +152,65 @@ describe('scaling a portion', () => {
     assert.equal(legacy.unit, 'g')
     assert.equal(legacy.quantity, 120)
     assert.equal(legacy.grams_per_unit, 1)
+  })
+})
+
+describe('typing a portion one key at a time', () => {
+  const bowl = () =>
+    asAnalyzedServing({
+      name: 'Chicken rice bowl',
+      grams: 250,
+      calories: 520,
+      protein_g: 40,
+      fiber_g: 3,
+      carbs_g: 60,
+      fat_g: 12,
+    })
+  const typeAmount = (item: MealItem, text: string) =>
+    [...text].reduce((current, _key, index) => {
+      const quantity = parseQuantity(text.slice(0, index + 1))
+      return quantity == null ? current : setItemQuantity(current, quantity)
+    }, item)
+  const typeGrams = (item: MealItem, text: string) =>
+    [...text].reduce((current, _key, index) => setItemGrams(current, Number(text.slice(0, index + 1))), item)
+
+  it('keeps the nutrition when the amount passes through zero', () => {
+    const half = typeAmount(bowl(), '0.5')
+    assert.equal(half.protein_g, 20)
+    assert.equal(half.calories, 260)
+    assert.equal(half.fiber_g, 1.5)
+    assert.equal(typeAmount(half, '1').protein_g, 40)
+  })
+
+  it('does the same when grams are unknown', () => {
+    const typed = ensurePortion({ ...bowl(), grams: null, grams_per_unit: null, measures: [] })
+    assert.equal(typeAmount(typed, '0.5').protein_g, 20)
+  })
+
+  it('does not build up rounding error while grams are typed', () => {
+    const more = typeGrams(bowl(), '300')
+    assert.equal(more.protein_g, 48)
+    assert.equal(more.fiber_g, 3.6)
+    assert.equal(more.calories, 624)
+  })
+
+  it('goes back to the entered numbers when grams are cleared', () => {
+    const cleared = setItemGrams(typeGrams(bowl(), '2'), null)
+    assert.equal(cleared.grams, null)
+    assert.equal(cleared.protein_g, 40)
+    assert.equal(typeGrams(cleared, '125').protein_g, 20)
+  })
+
+  it('scales from a corrected number, not the looked-up one', () => {
+    const corrected = setItemNutrition(oats(), { protein_g: 8 })
+    assert.equal(setItemQuantity(corrected, 2).protein_g, 16)
+    assert.equal(setItemQuantity(setItemNutrition(setItemQuantity(bowl(), 2), { protein_g: 60 }), 1).protein_g, 30)
+  })
+
+  it('keeps scaling correctly after the unit changes mid-edit', () => {
+    const cup = setItemMeasure(setItemQuantity(oats(), 2), { unit: 'cup', gramsPerUnit: 80, label: 'cup' })
+    assert.equal(cup.quantity, 1)
+    assert.equal(typeAmount(cup, '0.5').protein_g, 5)
   })
 })
 

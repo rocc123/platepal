@@ -88,6 +88,10 @@ export function TodayPage() {
         </button>
       </div>
 
+      <Link className="btn linkish" to={addHref}>
+        Add meal
+      </Link>
+
       {loading ? <p className="status">Loading…</p> : null}
       {error ? <p className="error">{error}</p> : null}
 
@@ -100,7 +104,6 @@ export function TodayPage() {
           firstMeal={firstMeal}
           meals={meals}
           dayKey={dayKey}
-          addHref={addHref}
         />
       ) : null}
 
@@ -138,17 +141,13 @@ export function TodayPage() {
 
       <ExerciseLine userId={user.id} dayKey={dayKey} />
 
-      <Link className="btn linkish" to={addHref}>
-        Add meal
-      </Link>
-
       <section className="meal-list">
         {!loading && meals.length === 0 ? (
           <div className="empty">
-            <p>No meals yet. Add breakfast.</p>
+            <p>No meals logged.</p>
           </div>
         ) : (
-          meals.map((meal) => <MealCard key={meal.id} meal={meal} />)
+          meals.map((meal) => <MealCard key={meal.id} meal={meal} dayKey={dayKey} />)
         )}
       </section>
     </div>

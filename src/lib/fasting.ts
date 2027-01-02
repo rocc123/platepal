@@ -126,6 +126,12 @@ export function overnightFast(
   return { start, end, minutes }
 }
 
+/** False when a whole day without meals sits inside it: a longer fast, or a day nobody logged. */
+export function isOvernight(fast: OvernightFast): boolean {
+  const endDay = fast.end.startOf('day')
+  return endDay.diff(fast.start.setZone(fast.end.zone).startOf('day'), 'days').days < 1.5
+}
+
 export function overnightFastMinutes(
   previous: Meal | null,
   firstOfDay: Meal | null,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useUser } from '../components/AuthGate'
 import { ConfirmDelete } from '../components/ConfirmDelete'
@@ -6,7 +6,7 @@ import { inferPeriodFromWhen, nowLocal, zoneStamp } from '../lib/dates'
 import { DEFAULT_MEAL_DURATION_MINUTES } from '../lib/fasting'
 import { sourceIdByCode } from '../lib/lookups'
 import { filterSavedMeals, itemsFromSavedMeal } from '../lib/savedMeals'
-import { createMeal, deleteSavedMeal, fetchSavedMeals } from '../lib/supabase'
+import { deleteSavedMeal, fetchSavedMeals, saveMeal } from '../lib/supabase'
 import { formatFocusLine, formatOtherLine } from '../lib/totals'
 import type { SavedMeal } from '../lib/types'
 
@@ -18,6 +18,8 @@ export function SavedMealsPage() {
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
+  /** Kept per saved meal, so trying again after a failure does not log it twice. */
+  const newMealIds = useRef(new Map<string, string>())
   const visible = useMemo(() => filterSavedMeals(meals, query), [meals, query])
 
   async function reload() {
@@ -48,7 +50,9 @@ export function SavedMealsPage() {
     try {
       const items = itemsFromSavedMeal(saved)
       const when = nowLocal()
-      await createMeal(user.id, {
+      const mealId = newMealIds.current.get(saved.id) ?? crypto.randomUUID()
+      newMealIds.current.set(saved.id, mealId)
+      await saveMeal(mealId, user.id, {
         name: saved.name,
         note: saved.note || null,
         source_id: sourceIdByCode('saved'),
@@ -86,7 +90,7 @@ export function SavedMealsPage() {
   return (
     <div className="page">
       <h1>Saved meals</h1>
-      <p className="lede">Name them something you’ll recognize — Oat Breakfast, gym lunch, Sunday eggs.</p>
+      <p className="lede">Tap one to log it now.</p>
       {loading ? <p className="status">Loading…</p> : null}
       {error ? <p className="error">{error}</p> : null}
       {!loading && meals.length > 0 ? (

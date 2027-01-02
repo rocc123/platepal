@@ -1,67 +1,18 @@
-import { DateTime } from 'luxon'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useUser } from '../components/AuthGate'
 import { FastingChart } from '../components/FastingChart'
-import { addDays, localDayKey, mealDayKey, startOfLocalDay, startOfNextLocalDay, weekdayShort } from '../lib/dates'
-import { firstMealOfDay, lastMealBefore, overnightFast } from '../lib/fasting'
+import { DAYS_PER_WEEK, average, buildDays, weeklyAverages, type DayPoint, type RangeDays } from '../lib/charts'
+import { addDays, formatShortDate, startOfLocalDay, startOfNextLocalDay, weekdayShort } from '../lib/dates'
 import { ensureProfile, fetchMealsForRange } from '../lib/supabase'
-import { sumMeals } from '../lib/totals'
+import type { NutritionTotals } from '../lib/totals'
 import type { Meal, Profile } from '../lib/types'
 
-type RangeDays = 7 | 14 | 30
-
-type DayPoint = {
-  key: string
-  date: Date
-  protein: number
-  fiber: number
-  calories: number
-  carbs: number
-  fat: number
-  fastingMinutes: number | null
-  fastStart: DateTime | null
-  fastEnd: DateTime | null
-  inProgress: boolean
-}
-
-function buildDays(range: RangeDays, meals: Meal[], now: DateTime<boolean> = DateTime.local()): DayPoint[] {
-  const today = startOfLocalDay(new Date())
-  const start = addDays(today, -(range - 1))
-  const todayKey = localDayKey(today)
-  const byDay = new Map<string, Meal[]>()
-  for (const meal of meals) {
-    const key = mealDayKey(meal.eaten_at, meal.tz_name)
-    const list = byDay.get(key) ?? []
-    list.push(meal)
-    byDay.set(key, list)
-  }
-  const points: DayPoint[] = []
-  for (let i = 0; i < range; i += 1) {
-    const date = addDays(start, i)
-    const key = localDayKey(date)
-    const dayMeals = byDay.get(key) ?? []
-    const totals = sumMeals(dayMeals)
-    const first = firstMealOfDay(meals, key)
-    const isToday = key === todayKey
-    const previous = lastMealBefore(meals, first?.eaten_at ?? (isToday ? now.toUTC().toISO() ?? '' : ''))
-    const overnight = overnightFast(previous, first, isToday && !first ? now : undefined)
-    points.push({
-      key,
-      date,
-      protein: totals.protein_g,
-      fiber: totals.fiber_g,
-      calories: totals.calories,
-      carbs: totals.carbs_g,
-      fat: totals.fat_g,
-      fastingMinutes: overnight?.minutes ?? null,
-      fastStart: overnight?.start ?? null,
-      fastEnd: overnight?.end ?? null,
-      inProgress: Boolean(isToday && overnight && !first),
-    })
-  }
-  return points
-}
+const RANGES: Array<{ days: RangeDays; label: string }> = [
+  { days: 7, label: '1 week' },
+  { days: 14, label: '2 weeks' },
+  { days: 28, label: '4 weeks' },
+]
 
 function Chart({
   label,
@@ -69,41 +20,60 @@ function Chart({
   points,
   goal,
   variant,
-  valueOf,
+  nutrient,
 }: {
   label: string
   unit: string
   points: DayPoint[]
   goal?: number
   variant: 'protein' | 'fiber' | 'calories' | 'carbs' | 'fat'
-  valueOf: (point: DayPoint) => number | null
+  nutrient: keyof NutritionTotals
 }) {
-  const values = points.map(valueOf)
-  const max = Math.max(goal ?? 0, ...values.map((value) => value ?? 0), 1)
+  const valueOf = (point: DayPoint) => point.totals?.[nutrient] ?? null
+  const max = Math.max(goal ?? 0, ...points.map((point) => valueOf(point) ?? 0), 1)
+  // Past a week the columns are narrower than the numbers, so weekly averages carry them.
+  const weeks = points.length > DAYS_PER_WEEK ? weeklyAverages(points, valueOf) : []
   return (
     <section className="card chart-card">
       <div className="goal-head">
         <span className={`goal-label ${variant}`}>{label}</span>
         <span className="muted">{goal != null ? `Goal ${goal}${unit}` : ''}</span>
       </div>
-      <div className="chart" style={{ gridTemplateColumns: `repeat(${points.length}, minmax(0, 1fr))` }}>
-        {points.map((point, index) => {
-          const value = values[index]
-          const height = value == null ? 0 : Math.min(100, (value / max) * 100)
-          const goalLine = goal != null ? Math.min(100, (goal / max) * 100) : null
-          const title = value == null ? `${label} —` : `${label} ${Math.round(value)}${unit}`
+      <div
+        className={weeks.length ? 'chart bars-only' : 'chart'}
+        style={{ gridTemplateColumns: `repeat(${points.length}, minmax(0, 1fr))` }}
+      >
+        {points.map((point) => {
+          const value = valueOf(point)
+          const title = `${weekdayShort(point.date)} ${formatShortDate(point.date)}: ${
+            value == null ? 'not logged' : `${Math.round(value)}${unit}`
+          }`
           return (
-            <Link key={point.key} className="chart-col" to={`/?d=${point.key}`} title={title}>
-              <div className="chart-track">
-                {goalLine != null ? <div className="chart-goal-line" style={{ bottom: `${goalLine}%` }} /> : null}
-                <div className={`chart-fill ${variant}`} style={{ height: `${height}%` }} />
+            <Link key={point.key} className="chart-col" to={`/?d=${point.key}`} title={title} aria-label={title}>
+              <div className={value == null ? 'chart-track unlogged' : 'chart-track'}>
+                {goal != null ? <div className="chart-goal-line" style={{ bottom: `${(goal / max) * 100}%` }} /> : null}
+                <div className={`chart-fill ${variant}`} style={{ height: `${((value ?? 0) / max) * 100}%` }} />
               </div>
-              <span>{weekdayShort(point.date)}</span>
-              <span className="chart-num">{value == null ? '–' : Math.round(value)}</span>
+              {weeks.length ? null : (
+                <>
+                  <span>{weekdayShort(point.date)}</span>
+                  <span className="chart-num">{value == null ? '–' : Math.round(value)}</span>
+                </>
+              )}
             </Link>
           )
         })}
       </div>
+      {weeks.length ? (
+        <div className="chart-weeks" style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }}>
+          {weeks.map((week) => (
+            <span key={week.start.getTime()}>
+              <strong>{week.average == null ? '–' : `${Math.round(week.average)}${unit}`}</strong>
+              {formatShortDate(week.start)}–{formatShortDate(week.end)}
+            </span>
+          ))}
+        </div>
+      ) : null}
     </section>
   )
 }
@@ -142,29 +112,24 @@ export function ChartsPage() {
   }, [user, range])
 
   const points = useMemo(() => buildDays(range, meals), [range, meals])
-  const daysLogged = points.filter(
-    (p) => p.protein > 0 || p.fiber > 0 || p.calories > 0 || p.carbs > 0 || p.fat > 0,
-  ).length
-  const proteinHits = profile ? points.filter((p) => p.protein >= profile.protein_goal_g).length : 0
-  const fiberHits = profile ? points.filter((p) => p.fiber >= profile.fiber_goal_g).length : 0
-  const fastingDays = points.filter((p) => p.fastingMinutes != null).length
-  const fastingAvg =
-    fastingDays === 0
-      ? null
-      : Math.round(points.reduce((sum, p) => sum + (p.fastingMinutes ?? 0), 0) / fastingDays / 60)
+  const logged = points.flatMap((point) => point.totals ?? [])
+  const proteinHits = profile ? logged.filter((day) => day.protein_g >= profile.protein_goal_g).length : 0
+  const fiberHits = profile ? logged.filter((day) => day.fiber_g >= profile.fiber_goal_g).length : 0
+  const overnightAvg = average(points.map((point) => point.overnightMinutes))
 
   return (
     <div className="page">
       <h1>Charts</h1>
-      <div className="range-toggle" role="tablist" aria-label="Date range">
-        {([7, 14, 30] as RangeDays[]).map((value) => (
+      <div className="range-toggle" role="group" aria-label="Date range">
+        {RANGES.map(({ days, label }) => (
           <button
-            key={value}
+            key={days}
             type="button"
-            className={range === value ? 'btn' : 'btn-secondary'}
-            onClick={() => setRange(value)}
+            aria-pressed={range === days}
+            className={range === days ? 'btn' : 'btn-secondary'}
+            onClick={() => setRange(days)}
           >
-            {value}d
+            {label}
           </button>
         ))}
       </div>
@@ -172,15 +137,16 @@ export function ChartsPage() {
       {loading ? <p className="status">Loading…</p> : null}
       {error ? <p className="error">{error}</p> : null}
 
-      {!loading && daysLogged === 0 ? (
-        <p className="status">No meals in this stretch. Add a few days to see the week.</p>
+      {!loading && !error && logged.length === 0 ? (
+        <p className="status">No meals logged in this stretch.</p>
       ) : null}
 
-      {profile && !loading ? (
+      {profile && !loading && logged.length > 0 ? (
         <>
           <p className="lede">
-            {proteinHits}/{range} days hit protein · {fiberHits}/{range} days hit fiber
-            {fastingAvg != null ? ` · ${fastingAvg}h avg overnight fast` : ''}
+            {logged.length} day{logged.length === 1 ? '' : 's'} logged · protein goal hit {proteinHits} · fiber goal
+            hit {fiberHits}
+            {overnightAvg != null ? ` · ${Math.round(overnightAvg / 60)}h average overnight fast` : ''}
           </p>
           <Chart
             label="Protein"
@@ -188,7 +154,7 @@ export function ChartsPage() {
             points={points}
             goal={profile.protein_goal_g}
             variant="protein"
-            valueOf={(point) => point.protein}
+            nutrient="protein_g"
           />
           <Chart
             label="Fiber"
@@ -196,7 +162,7 @@ export function ChartsPage() {
             points={points}
             goal={profile.fiber_goal_g}
             variant="fiber"
-            valueOf={(point) => point.fiber}
+            nutrient="fiber_g"
           />
           <FastingChart points={points} meals={meals} />
           {profile.calorie_goal ? (
@@ -206,7 +172,7 @@ export function ChartsPage() {
               points={points}
               goal={profile.calorie_goal}
               variant="calories"
-              valueOf={(point) => point.calories}
+              nutrient="calories"
             />
           ) : null}
           <Chart
@@ -214,14 +180,14 @@ export function ChartsPage() {
             unit="g"
             points={points}
             variant="carbs"
-            valueOf={(point) => point.carbs}
+            nutrient="carbs_g"
           />
           <Chart
             label="Fat"
             unit="g"
             points={points}
             variant="fat"
-            valueOf={(point) => point.fat}
+            nutrient="fat_g"
           />
         </>
       ) : null}

@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { AddFoodPanel } from './AddFoodPanel'
 import { ConfirmDelete } from './ConfirmDelete'
-import { MealWhen } from './MealWhen'
+import { MealWhen, whenSummary } from './MealWhen'
 import { PortionField } from './PortionField'
 import { mergeMealItems } from '../lib/analyzeGrouping'
 import { appendMealItems, namedMealItems } from '../lib/mealItems'
 import type { Lookups } from '../lib/lookups'
-import { formatPortion, setItemGrams, setItemMeasure, setItemQuantity } from '../lib/portions'
+import { setItemGrams, setItemMeasure, setItemNutrition, setItemQuantity } from '../lib/portions'
 import { formatFocusLine, formatOtherLine, sumItems } from '../lib/totals'
 import type { MealItem } from '../lib/types'
 
@@ -24,7 +24,6 @@ type MealEditorProps = {
   saveAsSavedMeal: boolean
   showSavedMealCheckbox: boolean
   savedMealName: string
-  compactWhen?: boolean
   showWhen?: boolean
   saveLabel?: string
   deleteLabel?: string
@@ -45,6 +44,9 @@ type MealEditorProps = {
   onDelete?: () => void
 }
 
+/** Below this, the reasons are worth reading before saving. */
+const LOW_CONFIDENCE = 0.5
+
 function parseNumber(value: string): number {
   const n = Number(value)
   return Number.isFinite(n) ? n : 0
@@ -58,12 +60,10 @@ function parseGrams(value: string): number | null {
 
 function extrasPreview(item: MealItem): string {
   const bits: string[] = []
-  const portion = formatPortion(item)
-  if (portion && portion !== 'Add a portion') bits.push(portion)
   if (item.calories) bits.push(`${item.calories} cal`)
   if (item.carbs_g) bits.push(`${item.carbs_g}g carbs`)
   if (item.fat_g) bits.push(`${item.fat_g}g fat`)
-  return bits.length ? bits.join(' · ') : 'Add calories, carbs, or fat'
+  return bits.length ? bits.join(' · ') : 'Calories, carbs, fat, grams'
 }
 
 export function MealEditor({
@@ -80,7 +80,6 @@ export function MealEditor({
   saveAsSavedMeal,
   showSavedMealCheckbox,
   savedMealName,
-  compactWhen = false,
   showWhen = true,
   saveLabel = 'Save meal',
   deleteLabel = 'Delete meal',
@@ -103,67 +102,55 @@ export function MealEditor({
   const totals = sumItems(items)
   const [adding, setAdding] = useState(false)
 
-  function updateItem(index: number, patch: Partial<MealItem>) {
-    onItemsChange(
-      items.map((item, i) => {
-        if (i !== index) return item
-        return { ...item, ...patch }
-      }),
-    )
-  }
-
-  function updatePortion(index: number, next: MealItem) {
+  function updateItem(index: number, next: MealItem) {
     onItemsChange(items.map((item, i) => (i === index ? next : item)))
   }
 
+  const periodLabel = lookups.periods.find((period) => period.id === periodId)?.label ?? 'Meal'
+
+  const nameField = (
+    <label className="field">
+      <span>Meal name</span>
+      <input
+        type="text"
+        value={name}
+        onChange={(event) => onNameChange(event.target.value)}
+        placeholder="Chicken rice bowl"
+      />
+    </label>
+  )
+  const noteField = (
+    <label className="field">
+      <span>
+        Note <em>optional</em>
+      </span>
+      <textarea
+        value={note}
+        onChange={(event) => onNoteChange(event.target.value)}
+        placeholder="No bun, extra broccoli"
+      />
+    </label>
+  )
+
   return (
     <div className="editor">
-      {showWhen ? (
-        <MealWhen
-          date={date}
-          time={time}
-          durationMinutes={durationMinutes}
-          periodId={periodId}
-          lookups={lookups}
-          compact={compactWhen}
-          onDateChange={onDateChange}
-          onTimeChange={onTimeChange}
-          onDurationChange={onDurationChange}
-          onPeriodChange={onPeriodChange}
-        />
+      {showWhen ? null : nameField}
+
+      {confidence ? (
+        <details className="extras" open={confidence < LOW_CONFIDENCE}>
+          <summary>
+            <span>Estimate, {Math.round(confidence * 100)}% sure</span>
+            <em>why</em>
+          </summary>
+          <p className="helper-copy">{assumptions}</p>
+        </details>
+      ) : assumptions ? (
+        <p className="helper-copy">{assumptions}</p>
       ) : null}
-
-      <label className="field">
-        <span>Meal name</span>
-        <input
-          type="text"
-          value={name}
-          onChange={(event) => onNameChange(event.target.value)}
-          placeholder="Chicken rice bowl"
-        />
-      </label>
-
-      <label className="field">
-        <span>
-          Note <em>optional</em>
-        </span>
-        <textarea
-          value={note}
-          onChange={(event) => onNoteChange(event.target.value)}
-          placeholder="No bun, extra broccoli"
-        />
-      </label>
-
-      {(assumptions || confidence != null) && (
-        <div className="assumptions">
-          {confidence != null ? <strong>Confidence {Math.round(confidence * 100)}%</strong> : null}
-          {assumptions ? <span>{assumptions}</span> : null}
-        </div>
-      )}
 
       <div className="editor-items">
         {items.length === 0 ? (
-          <p className="muted">No foods yet. Add one below — a name is enough.</p>
+          <p className="muted">No foods yet.</p>
         ) : null}
         {items.filter((row) => row.name.trim()).length > 1 ? (
           <button
@@ -184,14 +171,14 @@ export function MealEditor({
               <input
                 type="text"
                 value={item.name}
-                onChange={(event) => updateItem(index, { name: event.target.value })}
+                onChange={(event) => updateItem(index, { ...item, name: event.target.value })}
                 placeholder="Chicken breast"
               />
             </label>
             <PortionField
               item={item}
-              onQuantityChange={(quantity) => updatePortion(index, setItemQuantity(item, quantity))}
-              onMeasureChange={(measure) => updatePortion(index, setItemMeasure(item, measure))}
+              onQuantityChange={(quantity) => updateItem(index, setItemQuantity(item, quantity))}
+              onMeasureChange={(measure) => updateItem(index, setItemMeasure(item, measure))}
             />
             <div className="item-grid tracked-grid">
               <label className="field">
@@ -201,7 +188,7 @@ export function MealEditor({
                   inputMode="decimal"
                   value={item.protein_g || ''}
                   placeholder="0"
-                  onChange={(event) => updateItem(index, { protein_g: parseNumber(event.target.value) })}
+                  onChange={(event) => updateItem(index, setItemNutrition(item, { protein_g: parseNumber(event.target.value) }))}
                 />
               </label>
               <label className="field">
@@ -211,7 +198,7 @@ export function MealEditor({
                   inputMode="decimal"
                   value={item.fiber_g || ''}
                   placeholder="0"
-                  onChange={(event) => updateItem(index, { fiber_g: parseNumber(event.target.value) })}
+                  onChange={(event) => updateItem(index, setItemNutrition(item, { fiber_g: parseNumber(event.target.value) }))}
                 />
               </label>
             </div>
@@ -228,7 +215,7 @@ export function MealEditor({
                     inputMode="decimal"
                     value={item.grams ?? ''}
                     placeholder="—"
-                    onChange={(event) => updatePortion(index, setItemGrams(item, parseGrams(event.target.value)))}
+                    onChange={(event) => updateItem(index, setItemGrams(item, parseGrams(event.target.value)))}
                   />
                 </label>
                 <label className="field">
@@ -238,7 +225,7 @@ export function MealEditor({
                     inputMode="decimal"
                     value={item.calories || ''}
                     placeholder="0"
-                    onChange={(event) => updateItem(index, { calories: parseNumber(event.target.value) })}
+                    onChange={(event) => updateItem(index, setItemNutrition(item, { calories: parseNumber(event.target.value) }))}
                   />
                 </label>
                 <label className="field">
@@ -248,7 +235,7 @@ export function MealEditor({
                     inputMode="decimal"
                     value={item.carbs_g || ''}
                     placeholder="0"
-                    onChange={(event) => updateItem(index, { carbs_g: parseNumber(event.target.value) })}
+                    onChange={(event) => updateItem(index, setItemNutrition(item, { carbs_g: parseNumber(event.target.value) }))}
                   />
                 </label>
                 <label className="field">
@@ -258,7 +245,7 @@ export function MealEditor({
                     inputMode="decimal"
                     value={item.fat_g || ''}
                     placeholder="0"
-                    onChange={(event) => updateItem(index, { fat_g: parseNumber(event.target.value) })}
+                    onChange={(event) => updateItem(index, setItemNutrition(item, { fat_g: parseNumber(event.target.value) }))}
                   />
                 </label>
               </div>
@@ -302,10 +289,34 @@ export function MealEditor({
         </button>
       )}
 
-      <div className="totals-line">
-        <span>{formatFocusLine(totals.protein_g, totals.fiber_g)}</span>
-        <span>{formatOtherLine(totals.calories, totals.carbs_g, totals.fat_g)}</span>
-      </div>
+      {showWhen ? (
+        <details className="extras meal-details">
+          <summary>
+            <span>
+              <strong>{name}</strong>
+              {whenSummary(date, time, periodLabel)}
+            </span>
+            <em>edit</em>
+          </summary>
+          <div className="meal-details-fields">
+            {nameField}
+            <MealWhen
+              date={date}
+              time={time}
+              durationMinutes={durationMinutes}
+              periodId={periodId}
+              lookups={lookups}
+              onDateChange={onDateChange}
+              onTimeChange={onTimeChange}
+              onDurationChange={onDurationChange}
+              onPeriodChange={onPeriodChange}
+            />
+            {noteField}
+          </div>
+        </details>
+      ) : (
+        noteField
+      )}
 
       {showSavedMealCheckbox ? (
         <div className="saved-keep">
@@ -331,12 +342,22 @@ export function MealEditor({
         </div>
       ) : null}
 
-      {error ? <p className="error">{error}</p> : null}
-
-      <div className="row-actions">
+      <div className="save-bar">
+        {error ? (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="totals-line">
+          <strong>{formatFocusLine(totals.protein_g, totals.fiber_g)}</strong>
+          <span>{formatOtherLine(totals.calories, totals.carbs_g, totals.fat_g)}</span>
+        </div>
         <button type="button" className="btn" disabled={saving} onClick={onSave}>
           {saving ? 'Saving…' : saveLabel}
         </button>
+      </div>
+
+      <div className="row-actions">
         <button type="button" className="btn-secondary" disabled={saving} onClick={onCancel}>
           Cancel
         </button>

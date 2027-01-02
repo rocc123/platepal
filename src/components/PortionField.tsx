@@ -88,13 +88,9 @@ export function PortionField({
           )
         })}
       </div>
-      <p className="portion-eq">
-        {item.grams != null
-          ? item.unit === 'g'
-            ? `${formatGramsAmount(item.grams)}g`
-            : `≈ ${formatGramsAmount(item.grams)}g`
-          : 'Grams stay underneath once we know a portion weight.'}
-      </p>
+      {item.grams != null && item.unit !== 'g' ? (
+        <p className="portion-eq">≈ {formatGramsAmount(item.grams)}g</p>
+      ) : null}
     </div>
   )
 }
